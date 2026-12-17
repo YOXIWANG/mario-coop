@@ -28,7 +28,8 @@ window.MG = window.MG || {};
     MG.DEATH_DELAY = 1.2;      // 死亡动画到复活的间隔
     MG.PIT_Y = MG.DESIGN_H + 240;  // 掉到这个高度以下判定坠落死亡
     MG.RUN_SPEED = 440;        // 按住加速键（B / Shift）时的最大速度
-    MG.CROUCH_H = 36;          // 蹲下时的高度
+    MG.CROUCH_H = 36;           // 大个子蹲下后的高度
+    MG.CROUCH_SMALL_H = 26;     // 小个子蹲下后的高度          // 蹲下时的高度
 
     // ---------- 规则 ----------
     MG.LIVES = 3;              // 每名玩家的初始生命

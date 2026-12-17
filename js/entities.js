@@ -99,13 +99,15 @@
         this.crouching = false;
     };
 
-    /** 蹲下 / 站起：脚底不变，只有高度变化；站起前检查头顶空间 */
+    /** 蹲下 / 站起：脚底不变，只有高度变化；站起前检查头顶空间（大个子 60→36，小个子 36→26） */
     Player.prototype.setCrouch = function (on) {
+        var standH = this.small ? SMALL_H : BIG_H;
+        var crouchH = this.small ? MG.CROUCH_SMALL_H : MG.CROUCH_H;
         if (!on && this.crouching) {
             // 试图站起：头顶两格内有实心块就继续蹲着
             var lv = this.game.level;
             var feet = this.y + this.h;
-            var topY = feet - BIG_H;
+            var topY = feet - standH;
             var tx0 = Math.floor((this.x + 2) / T);
             var tx1 = Math.floor((this.x + this.w - 2) / T);
             var ty0 = Math.floor(topY / T);
@@ -119,7 +121,7 @@
         var feet2 = this.y + this.h;
         var changed = (this.crouching !== !!on);
         this.crouching = !!on;
-        this.h = on ? MG.CROUCH_H : BIG_H;
+        this.h = on ? crouchH : standH;
         this.y = feet2 - this.h;
         // 蹲下 / 起身时踢一点尘，给按键一个即时反馈
         if (changed && this.game && this.onGround) {
@@ -185,8 +187,8 @@
         var wantDown = inp.isDown(this.index, 'down');
         var run = inp.isDown(this.index, 'run');
 
-        // 下蹲：大个子按“下”缩成蹲姿（脚底不动），站起来前检查头顶有没有空间
-        var wantCrouch = wantDown && !this.small;
+        // 下蹲：按“下”缩成蹲姿（脚底不动），小个子/大个子都能蹲，只在落地状态生效
+        var wantCrouch = wantDown && (this.onGround || this.crouching);
         if (wantCrouch !== this.crouching) this.setCrouch(wantCrouch);
 
         var accel = this.onGround ? MG.ACCEL : MG.AIR_ACCEL;
@@ -339,6 +341,25 @@
         var jumping = !this.onGround;
 
         if (!big) {
+            if (this.crouching) {
+                // -------- 小个子蹲下：26x26 蹲姿（帽压低、腿收拢） --------
+                R(4, 0, 17, 4, cap);
+                R(2, 4, 22, 3, cap);
+                R(2, 6, 5, 5, hair);
+                R(6, 6, 15, 8, skin);
+                R(15, 8, 3, 3, hair);
+                R(12, 11, 9, 3, hair);
+                R(4, 10, 3, 3, C.skinDark);
+                R(3, 14, 20, 5, cap);
+                R(13, 14, 9, 3, capDark);
+                R(5, 18, 16, 4, overalls);
+                R(1, 15, 4, 4, cap);
+                R(21, 15, 4, 4, skin);
+                R(5, 22, 7, 4, overalls);
+                R(14, 22, 7, 4, overalls);
+                R(3, 25, 9, 3, shoe);
+                R(14, 25, 9, 3, shoe);
+            } else {
             // -------- 小个子 26x36 --------
             R(4, 0, 17, 4, cap);
             R(2, 4, 22, 3, cap);
@@ -378,6 +399,7 @@
                 R(14, 30, 6, 4, overalls);
                 R(4, 33, 9, 3, shoe);
                 R(14, 33, 9, 3, shoe);
+            }
             }
         } else if (this.crouching) {
             // -------- 大个子蹲下：独立的 26x36 蹲姿（帽子压低、腿蜷起、手臂前伸） --------
