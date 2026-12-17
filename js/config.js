@@ -141,16 +141,18 @@ window.MG = window.MG || {};
     MG.KEY_RESTART = ['KeyR'];
     MG.KEY_START = ['Enter', 'Space'];
 
-    // ---------- 触屏手柄配色（NES 风格） ----------
+    // ---------- 触屏手柄配色（NES 风格，整体压低不透明度，尽量不遮画面） ----------
     MG.PAD = {
-        body: 'rgba(20,24,44,0.42)',
-        bodyLine: 'rgba(255,255,255,0.28)',
-        cross: 'rgba(18,20,36,0.72)',
-        crossLine: 'rgba(255,255,255,0.22)',
-        arrow: 'rgba(255,255,255,0.92)',
-        btnA: '#E5342A',
-        btnB: '#C8752B',
-        btnLine: 'rgba(255,255,255,0.75)'
+        body: 'rgba(20,24,44,0.16)',
+        bodyLine: 'rgba(255,255,255,0.18)',
+        cross: 'rgba(10,12,24,0.26)',
+        crossLine: 'rgba(255,255,255,0.14)',
+        arrow: 'rgba(255,255,255,0.72)',
+        btnA: 'rgba(229,52,42,0.52)',
+        btnAOn: 'rgba(255,91,78,0.72)',
+        btnB: 'rgba(200,117,43,0.52)',
+        btnBOn: 'rgba(240,154,74,0.72)',
+        btnLine: 'rgba(255,255,255,0.34)'
     };
 
 })(window.MG);

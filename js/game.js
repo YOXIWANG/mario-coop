@@ -1006,6 +1006,7 @@
         t.font = 'Arial, sans-serif';
         t.width = size * 1.8;
         t.align = 'center';
+        t.alpha = 0.62;
         t.x = x - size * 0.9;
         t.y = y - size * 0.58;
         this.uiLayer.addChild(t);
@@ -1058,7 +1059,7 @@
 
         for (var i = 0; i < arms.length; i++) {
             var b = arms[i];
-            if (touch[b.a]) g.drawRect(b.x, b.y, b.w, b.h, 'rgba(255,255,255,0.35)');
+            if (touch[b.a]) g.drawRect(b.x, b.y, b.w, b.h, 'rgba(255,255,255,0.22)');
             // 方向三角（扁平点集），尺寸跟着键位大小走
             var cxm = b.x + b.w / 2, cym = b.y + b.h / 2, s = arm * 0.26;
             if (b.dir === 'left') g.drawPoly(cxm, cym, [-s, 0, s * 0.8, -s * 0.85, s * 0.8, s * 0.85], P.arrow);
@@ -1068,10 +1069,10 @@
         }
 
         // ---- A / B 圆键：B 在左、A 在右（不做左右翻转） ----
-        g.drawCircle(pad.bx, pad.by, pad.br, touch.run ? '#F09A4A' : P.btnB, P.btnLine, 3);
-        g.drawCircle(pad.ax, pad.ay, pad.ar, touch.jump ? '#FF5B4E' : P.btnA, P.btnLine, 3);
-        if (touch.jump) g.drawCircle(pad.ax, pad.ay, pad.ar - 8, 'rgba(255,255,255,0.22)');
-        if (touch.run) g.drawCircle(pad.bx, pad.by, pad.br - 7, 'rgba(255,255,255,0.22)');
+        g.drawCircle(pad.bx, pad.by, pad.br, touch.run ? P.btnBOn : P.btnB, P.btnLine, 3);
+        g.drawCircle(pad.ax, pad.ay, pad.ar, touch.jump ? P.btnAOn : P.btnA, P.btnLine, 3);
+        if (touch.jump) g.drawCircle(pad.ax, pad.ay, pad.ar - 8, 'rgba(255,255,255,0.16)');
+        if (touch.run) g.drawCircle(pad.bx, pad.by, pad.br - 7, 'rgba(255,255,255,0.16)');
     };
 
     // ---------------- 覆盖层（标题 / 暂停 / 结算） ----------------
