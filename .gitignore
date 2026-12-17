@@ -1,0 +1,10 @@
+# 系统 / 编辑器
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# 运行时临时文件
+*.log
+node_modules/

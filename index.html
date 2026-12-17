@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#4a86f7">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23E5342A'/%3E%3Crect x='6' y='10' width='20' height='8' fill='%23F7C396'/%3E%3C/svg%3E">
+<title>超级玛丽 · 双人同屏</title>
+<style>
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #0b1020;
+        overflow: hidden;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+        touch-action: none;
+    }
+    canvas { display: block; }
+    #boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #cfe0ff;
+        font: 16px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        letter-spacing: 1px;
+        z-index: 9;
+    }
+    #rotate {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 14px;
+        background: #0b1020;
+        color: #cfe0ff;
+        font: 18px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        text-align: center;
+        z-index: 99;
+    }
+    #rotate .ico {
+        width: 46px; height: 76px;
+        border: 3px solid #cfe0ff;
+        border-radius: 8px;
+        animation: tilt 1.6s ease-in-out infinite;
+    }
+    @keyframes tilt {
+        0%, 40% { transform: rotate(0deg); }
+        70%, 100% { transform: rotate(-90deg); }
+    }
+    /* 竖屏的手机才提示旋转，桌面窗口不动 */
+    @media (orientation: portrait) and (pointer: coarse) {
+        #rotate { display: flex; }
+    }
+</style>
+</head>
+<body>
+<div id="boot">正在加载 Laya 引擎…</div>
+<div id="rotate"><div class="ico"></div><div>请横屏游玩<br>双人同屏需要横向空间</div></div>
+
+<!-- LayaAir 3.4.3 引擎：2D 运行所需的核心库 + WebGL2D 后端 -->
+<script src="libs/laya.core.js"></script>
+<script src="libs/laya.webgl_2D.js"></script>
+
+<!-- 游戏逻辑 -->
+<script src="js/config.js"></script>
+<script src="js/level.js"></script>
+<script src="js/input.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

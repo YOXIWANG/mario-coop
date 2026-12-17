@@ -1,0 +1,762 @@
+/**
+ * entities.js —— 所有游戏实体（玩家、敌人、道具、特效）
+ * 渲染方式：全部用 Laya.Graphics 的矩形/圆形绘制，无需任何图片资源，
+ * 因此单文件即可离线运行，也方便后续替换成美术贴图。
+ */
+(function (MG) {
+    'use strict';
+
+    var C = MG.C;
+    var T = MG.TILE;
+
+    // ------------------------------------------------------------------
+    // 实体基类
+    // ------------------------------------------------------------------
+    function Entity(game, x, y, w, h) {
+        this.game = game;
+        this.x = x; this.y = y; this.w = w; this.h = h;
+        this.vx = 0; this.vy = 0;
+        this.remove = false;
+        this.sprite = new Laya.Sprite();
+        this.sprite.mouseEnabled = false;
+        game.entityLayer.addChild(this.sprite);
+    }
+
+    Entity.prototype.destroy = function () {
+        if (this.remove) return;
+        this.remove = true;
+        this.sprite.removeSelf();
+    };
+
+    Entity.prototype.sync = function () {
+        this.sprite.pos(Math.round(this.x), Math.round(this.y));
+    };
+
+    Entity.prototype.aabb = function (o) {
+        return this.x < o.x + o.w && this.x + this.w > o.x &&
+            this.y < o.y + o.h && this.y + this.h > o.y;
+    };
+
+    // ------------------------------------------------------------------
+    // 玩家
+    // ------------------------------------------------------------------
+    var SMALL_W = 26, SMALL_H = 36, BIG_W = 26, BIG_H = 60;
+
+    function Player(game, index, tx, ty) {
+        var size = { w: SMALL_W, h: SMALL_H };
+        Entity.call(this, game, tx * T + 6, ty * T + (T - SMALL_H), size.w, size.h);
+        this.isPlayer = true;
+        this.index = index;                // 0 = 玩家1，1 = 玩家2
+        this.name = index === 0 ? 'P1' : 'P2';
+        this.cap = index === 0 ? C.marioRed : C.luigiGreen;
+        this.capDark = index === 0 ? C.marioRedDark : C.luigiGreenDark;
+        this.dir = 1;
+        this.small = true;
+        this.onGround = false;
+        this.coyote = 0;
+        this.jumpBuffer = 0;
+        this.jumpHeld = false;
+        this.invuln = 0;
+        this.alive = true;
+        this.deadTimer = 0;
+        this.finished = false;
+        this.animT = 0;
+        this.stepT = 0;
+        this.lives = MG.LIVES;
+        this.score = 0;
+        this.coins = 0;
+        this.respawnTx = tx;
+        this.respawnTy = ty;
+        this.spawnTx = tx;
+        this.spawnTy = ty;
+    }
+    Player.prototype = Object.create(Entity.prototype);
+    Player.prototype.constructor = Player;
+
+    Player.prototype.reset = function (tx, ty) {
+        this.setBig(false);
+        this.x = tx * T + 6;
+        this.y = ty * T + (T - this.h);
+        this.vx = 0; this.vy = 0;
+        this.alive = true;
+        this.finished = false;
+        this.invuln = 1.2;      // 复活后短暂无敌，避免刚出生就被撞死
+        this.deadTimer = 0;
+        this.dir = 1;
+        this.sprite.rotation = 0;
+        this.sprite.alpha = 1;
+        this.sprite.visible = true;
+    };
+
+    Player.prototype.setBig = function (big) {
+        var wasFeet = this.y + this.h;
+        this.small = !big;
+        this.w = big ? BIG_W : SMALL_W;
+        this.h = big ? BIG_H : SMALL_H;
+        this.y = wasFeet - this.h;   // 保持脚底位置不变
+    };
+
+    Player.prototype.addScore = function (n) {
+        this.score += n;
+        this.game.hud.refresh();
+    };
+
+    Player.prototype.addCoin = function () {
+        this.coins++;
+        this.addScore(MG.SCORE_COIN);
+        if (this.coins > 0 && this.coins % MG.COINS_PER_LIFE === 0) {
+            this.lives++;
+            this.game.sfx.oneUp();
+        }
+        this.game.sfx.coin();
+        this.game.hud.refresh();
+    };
+
+    Player.prototype.update = function (dt) {
+        var g = this.game, inp = g.input;
+
+        if (!isFinite(this.x) || !isFinite(this.y) || !isFinite(this.vx) || !isFinite(this.vy)) {
+            this.vx = 0; this.vy = 0;
+            if (!isFinite(this.x)) this.x = 200;
+            if (!isFinite(this.y)) this.y = 400;
+        }
+
+        // 死亡：旋转坠落，等待复活
+        if (!this.alive) {
+            this.deadTimer -= dt;
+            this.vy += MG.GRAVITY * 0.8 * dt;
+            this.y += this.vy * dt;
+            this.sprite.rotation += 360 * dt;
+            this.sync();
+            return;
+        }
+
+        this.animT += dt;
+        if (this.invuln > 0) this.invuln -= dt;
+
+        // 已到达终点：自动向右走一小段后站定
+        if (this.finished) {
+            this.vx *= 0.9;
+            if (this.x < this.flagStopX) {
+                this.vx = Math.min(160, this.vx + 900 * dt);
+                this.dir = 1;
+            }
+            this.vy += MG.GRAVITY * dt;
+            g.level.moveBody(this, dt);
+            this.sync();
+            this.draw();
+            return;
+        }
+
+        var left = inp.isDown(this.index, 'left');
+        var right = inp.isDown(this.index, 'right');
+        var jump = inp.isDown(this.index, 'jump');
+        var accel = this.onGround ? MG.ACCEL : MG.AIR_ACCEL;
+
+        // 水平移动
+        if (left && !right) {
+            this.vx -= accel * dt;
+            this.dir = -1;
+        } else if (right && !left) {
+            this.vx += accel * dt;
+            this.dir = 1;
+        } else if (this.onGround) {
+            var f = MG.FRICTION * dt;
+            if (Math.abs(this.vx) <= f) this.vx = 0;
+            else this.vx -= Math.sign(this.vx) * f;
+        }
+        this.vx = Math.max(-MG.MAX_SPEED, Math.min(MG.MAX_SPEED, this.vx));
+
+        // 跳跃：土狼时间 + 输入缓冲 + 松手截断形成小跳
+        if (jump && !this.jumpHeld) this.jumpBuffer = MG.JUMP_BUFFER;
+        this.jumpHeld = jump;
+        this.jumpBuffer -= dt;
+        this.coyote = this.onGround ? MG.COYOTE_TIME : this.coyote - dt;
+
+        if (this.jumpBuffer > 0 && this.coyote > 0) {
+            this.vy = MG.JUMP_SPEED;
+            this.jumpBuffer = 0;
+            this.coyote = 0;
+            this.onGround = false;
+            g.sfx.jump();
+            g.spawnDust(this.x + this.w / 2, this.y + this.h, 3);
+        }
+        if (!jump && this.vy < MG.JUMP_CUT) this.vy = MG.JUMP_CUT;
+
+        // 重力
+        this.vy += MG.GRAVITY * dt;
+        if (this.vy > MG.MAX_FALL) this.vy = MG.MAX_FALL;
+
+        var wasGround = this.onGround;
+        g.level.moveBody(this, dt);
+
+        // 顶头：触发方块效果
+        if (this.headHits) {
+            var best = null, bestD = 1e9;
+            for (var i = 0; i < this.headHits.length; i++) {
+                var d = Math.abs((this.headHits[i].tx + 0.5) * T - (this.x + this.w / 2));
+                if (d < bestD) { bestD = d; best = this.headHits[i]; }
+            }
+            if (best) g.hitBlock(best.tx, best.ty, this);
+        }
+
+        // 落地扬尘
+        if (!wasGround && this.onGround && Math.abs(this.vy) < 10) {
+            g.spawnDust(this.x + this.w / 2, this.y + this.h, 2);
+        }
+
+        // 掉出关卡
+        if (this.y > MG.PIT_Y) this.die(true);
+
+        // 音效节奏：跑动脚步声
+        if (this.onGround && Math.abs(this.vx) > 60) {
+            this.stepT += dt;
+            if (this.stepT > 0.18) {
+                this.stepT = 0;
+                g.sfx.step();
+            }
+        }
+
+        // 复活点推进
+        if (this.x > g.level.checkpointTx * T) {
+            this.respawnTx = Math.max(this.respawnTx, g.level.checkpointTx);
+        }
+
+        this.sync();
+        this.draw();
+    };
+
+    Player.prototype.grow = function () {
+        if (!this.small) return;
+        this.setBig(true);
+        this.game.sfx.powerUp();
+        this.invuln = Math.max(this.invuln, 0.6);
+    };
+
+    /** 受伤：大个子变小，小个子死亡 */
+    Player.prototype.hurt = function () {
+        if (this.invuln > 0 || !this.alive) return;
+        if (!this.small) {
+            this.setBig(false);
+            this.invuln = MG.INVULN_TIME;
+            this.game.sfx.shrink();
+            this.game.spawnDust(this.x + this.w / 2, this.y + this.h / 2, 5);
+        } else {
+            this.die(false);
+        }
+    };
+
+    Player.prototype.die = function (fell) {
+        if (!this.alive) return;
+        this.alive = false;
+        this.lives--;
+        this.deadTimer = MG.DEATH_DELAY;
+        this.vy = fell ? 0 : -520;
+        this.vx = 0;
+        this.game.sfx.die();
+        this.game.hud.refresh();
+    };
+
+    Player.prototype.respawn = function () {
+        this.reset(this.respawnTx, this.respawnTy);
+        this.sync();
+        this.game.hud.refresh();
+    };
+
+    // ------------------------------------------------------------------
+    // 玩家绘制（像素块拼贴）
+    // ------------------------------------------------------------------
+    Player.prototype.draw = function () {
+        var sp = this.sprite;
+        var g = sp.graphics;
+        var big = !this.small;
+        var W = this.w;
+
+        // 无敌闪烁
+        sp.alpha = (this.invuln > 0 && this.alive)
+            ? (Math.sin(this.animT * 30) > 0 ? 0.35 : 1)
+            : 1;
+        if (!this.alive) sp.alpha = 1;
+
+        g.clear();
+
+        var flip = this.dir < 0;
+        function R(x, y, w, h, color) {
+            g.drawRect(flip ? W - x - w : x, y, w, h, color);
+        }
+
+        var cap = this.cap, capDark = this.capDark;
+        var overalls = C.overalls, overallsDark = C.overallsDark;
+        var skin = C.skin, hair = C.hair, shoe = C.shoe;
+
+        var walking = this.onGround && Math.abs(this.vx) > 40;
+        var phase = Math.floor(this.animT * 12) % 2;   // 两帧走路动画
+        var jumping = !this.onGround;
+
+        if (!big) {
+            // -------- 小个子 26x36 --------
+            R(4, 0, 17, 4, cap);
+            R(2, 4, 22, 3, cap);
+            R(2, 7, 5, 6, hair);
+            R(6, 7, 15, 10, skin);
+            R(15, 9, 3, 4, hair);
+            R(12, 14, 9, 3, hair);
+            R(4, 12, 3, 4, C.skinDark);
+            R(4, 17, 18, 6, cap);
+            R(13, 17, 9, 3, capDark);
+            R(6, 21, 14, 9, overalls);
+            R(8, 17, 3, 6, overalls);
+            R(15, 17, 3, 6, overalls);
+            R(9, 23, 2, 2, C.coin);
+            R(15, 23, 2, 2, C.coin);
+            R(2, 18, 4, 6, cap);
+            R(1, 23, 4, 4, skin);
+            if (jumping) {
+                R(5, 30, 7, 4, overalls);
+                R(14, 30, 7, 4, overalls);
+                R(3, 33, 9, 3, shoe);
+                R(15, 33, 9, 3, shoe);
+            } else if (walking) {
+                if (phase === 0) {
+                    R(3, 30, 7, 4, overalls);
+                    R(15, 30, 6, 4, overalls);
+                    R(0, 33, 10, 3, shoe);
+                    R(14, 33, 11, 3, shoe);
+                } else {
+                    R(6, 30, 6, 4, overalls);
+                    R(14, 30, 8, 4, overalls);
+                    R(4, 33, 10, 3, shoe);
+                    R(16, 33, 10, 3, shoe);
+                }
+            } else {
+                R(6, 30, 6, 4, overalls);
+                R(14, 30, 6, 4, overalls);
+                R(4, 33, 9, 3, shoe);
+                R(14, 33, 9, 3, shoe);
+            }
+        } else {
+            // -------- 大个子 26x60 --------
+            R(4, 0, 18, 5, cap);
+            R(1, 5, 24, 4, cap);
+            R(1, 9, 6, 8, hair);
+            R(6, 9, 16, 14, skin);
+            R(16, 12, 3, 5, hair);
+            R(11, 20, 11, 4, hair);
+            R(3, 16, 4, 6, C.skinDark);
+            R(3, 23, 20, 9, cap);
+            R(14, 23, 9, 4, capDark);
+            R(5, 30, 16, 16, overalls);
+            R(8, 23, 4, 8, overalls);
+            R(15, 23, 4, 8, overalls);
+            R(9, 33, 2, 2, C.coin);
+            R(16, 33, 2, 2, C.coin);
+            R(1, 25, 4, 9, cap);
+            R(0, 33, 4, 5, skin);
+            if (jumping) {
+                R(4, 46, 8, 9, overalls);
+                R(14, 46, 8, 9, overalls);
+                R(2, 54, 11, 6, shoe);
+                R(14, 54, 11, 6, shoe);
+            } else if (walking) {
+                if (phase === 0) {
+                    R(2, 46, 8, 9, overalls);
+                    R(14, 46, 7, 9, overalls);
+                    R(0, 54, 11, 6, shoe);
+                    R(13, 54, 12, 6, shoe);
+                } else {
+                    R(6, 46, 8, 9, overalls);
+                    R(16, 46, 8, 9, overalls);
+                    R(4, 54, 11, 6, shoe);
+                    R(16, 54, 12, 6, shoe);
+                }
+            } else {
+                R(5, 46, 7, 9, overalls);
+                R(15, 46, 7, 9, overalls);
+                R(3, 54, 10, 6, shoe);
+                R(14, 54, 10, 6, shoe);
+            }
+        }
+    };
+
+    // ------------------------------------------------------------------
+    // 栗宝宝（Goomba）
+    // ------------------------------------------------------------------
+    function Goomba(game, tx, ty) {
+        Entity.call(this, game, tx * T + 2, (ty + 1) * T - 36, 36, 36);
+        this.isEnemy = true;
+        this.type = 'goomba';
+        this.vx = -70;
+        this.alive = true;
+        this.squashTimer = 0;
+        this.stompable = true;
+    }
+    Goomba.prototype = Object.create(Entity.prototype);
+    Goomba.prototype.constructor = Goomba;
+
+    Goomba.prototype.update = function (dt) {
+        if (!this.alive) {
+            this.squashTimer -= dt;
+            if (this.squashTimer <= 0) this.destroy();
+            this.sync();
+            this.draw();
+            return;
+        }
+        if (this.game.isFarOffscreen(this)) {
+            this.destroy();
+            return;
+        }
+        this.vy += MG.GRAVITY * dt;
+        if (this.vy > MG.MAX_FALL) this.vy = MG.MAX_FALL;
+        this.vx = Math.sign(this.vx || -1) * 70;
+        this.hitWallX = 0;
+        this.game.level.moveBody(this, dt);
+        // 不越过出生安全区，避免敌人堵在家门口
+        if (this.x < 260) { this.x = 260; this.vx = Math.abs(this.vx); }
+        if (this.hitWallX) this.vx = -this.vx;
+        if (this.y > MG.PIT_Y) { this.destroy(); return; }
+        this.x += 0;   // 位置已由 moveBody 处理
+        this.sync();
+        this.draw();
+    };
+
+    Goomba.prototype.stomp = function () {
+        this.alive = false;
+        this.squashTimer = 0.35;
+        this.h = 14;
+        this.y += 22;
+        this.vx = 0;
+        this.game.sfx.stomp();
+    };
+
+    Goomba.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        if (!this.alive) {
+            g.drawRect(2, 4, 32, 10, C.goombaDark);
+            g.drawRect(8, 2, 20, 4, C.goomba);
+            return;
+        }
+        var wob = Math.sin(this.game.time * 8) * 2;
+        g.drawRect(4, 4, 28, 18, C.goomba);
+        g.drawRect(2, 9, 32, 9, C.goomba);
+        g.drawRect(6, 2, 24, 4, C.goomba);
+        g.drawRect(9, 5, 9, 3, '#B06B33');
+        g.drawRect(9, 12, 8, 9, '#FFFFFF');
+        g.drawRect(20, 12, 8, 9, '#FFFFFF');
+        g.drawRect(11, 15, 4, 6, '#2A1A0A');
+        g.drawRect(22, 15, 4, 6, '#2A1A0A');
+        g.drawRect(8, 9, 10, 3, C.goombaDark);
+        g.drawRect(19, 9, 10, 3, C.goombaDark);
+        g.drawRect(2 + wob, 25, 12, 10, C.goombaDark);
+        g.drawRect(22 - wob, 25, 12, 10, C.goombaDark);
+    };
+
+    // ------------------------------------------------------------------
+    // 乌龟（Koopa）：踩一下变龟壳，龟壳可被踢飞
+    // ------------------------------------------------------------------
+    function Koopa(game, tx, ty) {
+        Entity.call(this, game, tx * T + 3, (ty + 1) * T - 54, 34, 54);
+        this.isEnemy = true;
+        this.type = 'koopa';
+        this.vx = -60;
+        this.alive = true;
+        this.stompable = true;
+        this.shell = false;      // 是否处于龟壳形态
+        this.sliding = false;    // 龟壳是否被踢动
+    }
+    Koopa.prototype = Object.create(Entity.prototype);
+    Koopa.prototype.constructor = Koopa;
+
+    Koopa.prototype.toShell = function () {
+        if (this.shell) return;
+        this.shell = true;
+        this.sliding = false;
+        this.vx = 0;
+        var feet = this.y + this.h;
+        this.h = 32;
+        this.w = 36;
+        this.y = feet - this.h;
+        this.game.sfx.stomp();
+    };
+
+    Koopa.prototype.kick = function (dir) {
+        this.shell = true;
+        this.sliding = true;
+        this.vx = 460 * dir;
+        this.game.sfx.kick();
+    };
+
+    Koopa.prototype.update = function (dt) {
+        if (this.game.isFarOffscreen(this)) {
+            this.destroy();
+            return;
+        }
+        this.vy += MG.GRAVITY * dt;
+        if (this.vy > MG.MAX_FALL) this.vy = MG.MAX_FALL;
+        if (this.sliding) {
+            this.vx = Math.sign(this.vx) * 460;
+        } else if (!this.shell) {
+            this.vx = Math.sign(this.vx || -1) * 60;
+        } else {
+            this.vx = 0;
+        }
+        this.hitWallX = 0;
+        this.game.level.moveBody(this, dt);
+        if (this.x < 260) { this.x = 260; this.vx = Math.abs(this.vx); }
+        if (this.hitWallX && this.sliding) {
+            this.vx = -this.vx;
+            this.game.sfx.bump();
+        }
+        if (this.y > MG.PIT_Y) { this.destroy(); return; }
+        this.sync();
+        this.draw();
+    };
+
+    Koopa.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        var flip = this.vx > 0;
+        var W = this.w;
+        function R(x, y, w, h, c) {
+            g.drawRect(flip ? W - x - w : x, y, w, h, c);
+        }
+        if (this.shell) {
+            // 龟壳
+            R(2, 4, 32, 20, C.koopaShell);
+            R(6, 8, 24, 12, C.koopaShellDark);
+            R(10, 11, 16, 6, '#2FA85E');
+            R(2, 22, 32, 8, C.koopaSkin);
+            if (this.sliding) {
+                var sp = Math.sin(this.game.time * 30) * 2;
+                R(6, 26, 6, 6, C.koopaShellDark);
+                R(24 + sp, 26, 6, 6, C.koopaShellDark);
+            }
+        } else {
+            // 乌龟本体
+            R(4, 20, 26, 26, C.koopaShell);
+            R(8, 24, 18, 18, C.koopaShellDark);
+            R(12, 28, 10, 10, '#35A64B');
+            R(6, 2, 20, 16, C.koopaSkin);
+            R(20, 7, 4, 5, '#2A1A0A');
+            R(22, 14, 9, 4, '#2A1A0A');
+            R(4, 46, 10, 8, C.koopaSkin);
+            R(20, 46, 10, 8, C.koopaSkin);
+        }
+    };
+
+    // ------------------------------------------------------------------
+    // 蘑菇道具
+    // ------------------------------------------------------------------
+    function Mushroom(game, x, y) {
+        Entity.call(this, game, x, y, 34, 34);
+        this.isItem = true;
+        this.vx = 90;
+        this.emerge = 0.6;       // 从方块里冒出来的动画时间
+        this.baseY = y;
+    }
+    Mushroom.prototype = Object.create(Entity.prototype);
+    Mushroom.prototype.constructor = Mushroom;
+
+    Mushroom.prototype.update = function (dt) {
+        if (this.emerge > 0) {
+            this.emerge -= dt;
+            this.y -= 40 * dt;
+            this.sync();
+            this.draw();
+            return;
+        }
+        this.vy += MG.GRAVITY * dt;
+        if (this.vy > MG.MAX_FALL) this.vy = MG.MAX_FALL;
+        this.hitWallX = 0;
+        this.game.level.moveBody(this, dt);
+        if (this.hitWallX) this.vx = -this.vx;
+        if (this.y > MG.PIT_Y) { this.destroy(); return; }
+        this.sync();
+        this.draw();
+    };
+
+    Mushroom.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        g.drawRect(6, 2, 22, 8, C.marioRed);
+        g.drawRect(2, 8, 30, 10, C.marioRed);
+        g.drawRect(9, 5, 6, 6, '#FFFFFF');
+        g.drawRect(21, 6, 5, 5, '#FFFFFF');
+        g.drawRect(15, 11, 5, 5, '#FFFFFF');
+        g.drawRect(7, 18, 20, 15, '#FFF3D6');
+        g.drawRect(11, 22, 3, 4, '#2A1A0A');
+        g.drawRect(19, 22, 3, 4, '#2A1A0A');
+    };
+
+    // ------------------------------------------------------------------
+    // 金币
+    // ------------------------------------------------------------------
+    function Coin(game, x, y) {
+        Entity.call(this, game, x, y, 24, 32);
+        this.isItem = true;
+        this.t = Math.random() * 6;
+        this.popVy = 0;
+        this.popping = false;
+        this.life = 0;
+        this.sprite.pivot(12, 16);   // 以中心缩放，做出旋转金币效果
+    }
+    Coin.prototype = Object.create(Entity.prototype);
+    Coin.prototype.constructor = Coin;
+
+    Coin.prototype.pop = function () {
+        this.popping = true;
+        this.popVy = -520;
+        this.life = 0.55;
+    };
+
+    Coin.prototype.update = function (dt) {
+        this.t += dt;
+        if (this.popping) {
+            this.life -= dt;
+            this.y += this.popVy * dt;
+            this.popVy += 1600 * dt;
+            if (this.life <= 0) { this.destroy(); return; }
+        }
+        this.sync();
+        this.draw();
+    };
+
+    Coin.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        g.drawCircle(12, 16, 11, C.coinDark);
+        g.drawCircle(12, 16, 9, C.coin);
+        g.drawRect(10, 10, 4, 12, C.coinLight);
+        var sx = Math.abs(Math.cos(this.t * 3.2));
+        this.sprite.scale(0.16 + sx * 0.9, 1);
+        this.sprite.pos(Math.round(this.x + 12), Math.round(this.y + 16));
+    };
+
+    // ------------------------------------------------------------------
+    // 砖块碎片特效
+    // ------------------------------------------------------------------
+    function Debris(game, x, y, vx, vy) {
+        Entity.call(this, game, x, y, 10, 10);
+        this.isEffect = true;
+        this.vx = vx; this.vy = vy;
+        this.life = 1.4;
+        this.rot = 0;
+    }
+    Debris.prototype = Object.create(Entity.prototype);
+    Debris.prototype.constructor = Debris;
+
+    Debris.prototype.update = function (dt) {
+        this.life -= dt;
+        if (this.life <= 0) { this.destroy(); return; }
+        this.vy += MG.GRAVITY * 1.1 * dt;
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        this.sprite.rotation += 420 * dt;
+        this.sync();
+        var g = this.sprite.graphics;
+        g.clear();
+        g.drawRect(0, 0, 10, 10, C.brick);
+        g.drawRect(0, 0, 10, 3, C.brickTop);
+    };
+
+    // ------------------------------------------------------------------
+    // 小尘土特效
+    // ------------------------------------------------------------------
+    function Dust(game, x, y, vx, vy, lift) {
+        Entity.call(this, game, x - 5, y - 5, 10, 10);
+        this.isEffect = true;
+        this.vx = vx; this.vy = vy;
+        this.life = 0.35;
+        this.gravity = lift ? -260 : 0;
+    }
+    Dust.prototype = Object.create(Entity.prototype);
+    Dust.prototype.constructor = Dust;
+
+    Dust.prototype.update = function (dt) {
+        this.life -= dt;
+        if (this.life <= 0) { this.destroy(); return; }
+        this.vy += this.gravity * dt;
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        this.sync();
+        this.sprite.alpha = Math.max(0, this.life / 0.35);
+        var g = this.sprite.graphics;
+        g.clear();
+        g.drawCircle(5, 5, 5, '#FFFFFF');
+    };
+
+    // ------------------------------------------------------------------
+    // 飘字（+100 等）
+    // ------------------------------------------------------------------
+    function FloatText(game, x, y, text, color) {
+        this.isEffect = true;
+        this.remove = false;
+        this.life = 0.9;
+        this.sprite = new Laya.Text();
+        this.sprite.text = text;
+        this.sprite.fontSize = 22;
+        this.sprite.bold = true;
+        this.sprite.color = color || '#FFFFFF';
+        this.sprite.font = 'Arial';
+        this.sprite.stroke = 4;
+        this.sprite.strokeColor = '#00000088';
+        this.sprite.pos(x, y);
+        game.entityLayer.addChild(this.sprite);
+    }
+    FloatText.prototype.update = function (dt) {
+        this.life -= dt;
+        if (this.life <= 0) { this.destroy(); return; }
+        this.sprite.y -= 60 * dt;
+        this.sprite.alpha = Math.min(1, this.life * 2);
+    };
+    FloatText.prototype.destroy = function () {
+        if (this.remove) return;
+        this.remove = true;
+        this.sprite.removeSelf();
+    };
+
+    // ------------------------------------------------------------------
+    // 终点旗杆
+    // ------------------------------------------------------------------
+    function FlagPole(game, tx, ty) {
+        Entity.call(this, game, tx * T + 16, 0, 10, (ty + 1) * T);
+        this.isDecor = true;
+        this.tx = tx;
+        this.bottomY = (ty + 1) * T;
+    }
+    FlagPole.prototype = Object.create(Entity.prototype);
+    FlagPole.prototype.constructor = FlagPole;
+
+    FlagPole.prototype.update = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        var H = this.bottomY;
+        // 底座
+        g.drawRect(-16, H - 32, 38, 32, '#8E8E9E');
+        g.drawRect(-16, H - 32, 38, 7, '#5E5E70');
+        // 旗杆
+        g.drawRect(0, 26, 6, H - 58, '#E8E8F2');
+        g.drawRect(0, 26, 2, H - 58, '#B9B9CC');
+        // 顶部圆球
+        g.drawCircle(3, 22, 8, '#FFD24A');
+        // 旗面（随时间轻微飘动）
+        var wav = Math.sin(this.game.time * 3) * 4;
+        g.drawPoly(6, 34, [
+            { x: 0, y: 0 }, { x: 44, y: 18 + wav }, { x: 0, y: 36 }
+        ], '#37C24A');
+        this.sync();
+    };
+
+    // ------------------------------------------------------------------
+    MG.Entity = Entity;
+    MG.Player = Player;
+    MG.Goomba = Goomba;
+    MG.Koopa = Koopa;
+    MG.Mushroom = Mushroom;
+    MG.Coin = Coin;
+    MG.Debris = Debris;
+    MG.Dust = Dust;
+    MG.FloatText = FloatText;
+    MG.FlagPole = FlagPole;
+
+})(window.MG);
