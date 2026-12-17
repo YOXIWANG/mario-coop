@@ -28,7 +28,8 @@ window.MG = window.MG || {};
     MG.INVULN_TIME = 1.6;      // 受伤后的无敌时间
     MG.DEATH_DELAY = 1.2;      // 死亡动画到复活的间隔
     MG.PIT_Y = MG.DESIGN_H + 240;  // 掉到这个高度以下判定坠落死亡
-    MG.RUN_SPEED = 440;        // 按住加速键（B / Shift）时的最大速度
+    MG.RUN_SPEED = 440;        // 跑动状态下的最大速度（双击方向键进入跑动）
+    MG.DASH_TAP_TIME = 0.34;   // 两次按下方向键的间隔小于这个值算「双击」，进入跑动
     MG.CROUCH_H = 36;           // 大个子蹲下后的高度
     MG.CROUCH_SMALL_H = 26;     // 小个子蹲下后的高度          // 蹲下时的高度
 

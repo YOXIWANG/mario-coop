@@ -118,7 +118,7 @@
         this.p2Info.x = DW - 350; this.p2Info.y = 46;
 
         this.hint = mkText(16, '#FFFFFF', false);
-        this.hint.text = 'P1: A/D 移动 · W/空格 跳 · S 下蹲/进管 · 左Shift 加速(火力者=发射火球)    P2: ←/→ 移动 · ↑ 跳 · ↓ 下蹲 · 右Shift 加速/发射    P 暂停';
+        this.hint.text = 'P1: A/D 移动 · 双击 A/D 进入跑动 · W/空格 跳 · S 下蹲/进管 · 左Shift 发射火球    P2: ←/→ 移动 · 双击 ←/→ 跑动 · ↑ 跳 · ↓ 下蹲 · 右Shift 发射火球    P 暂停';
         this.hint.width = DW;
         this.hint.align = 'center';
         this.hint.pos(0, DH - 38);
@@ -156,6 +156,7 @@
             var s = '';
             if (p.fire) s += ' · 火力';
             if (p.starT > 0) s += ' · ★' + Math.ceil(p.starT) + 's';
+            if (p.dash) s += ' · 跑';
             return s;
         };
         var a = '分数 ' + pad(g.p1.score, 6) + '   金币 x' + g.p1.coins + '   生命 x' + lives(g.p1) + extra(g.p1);

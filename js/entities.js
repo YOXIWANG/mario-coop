@@ -75,6 +75,13 @@
         this.runHeld = false;      // 上一帧的加速键状态（用于检测按下瞬间）
         this.fireCd = 0;           // 火球冷却
         this.shots = 0;            // 场上属于自己的火球数量
+        // 跑动状态：双击方向键进入，松开方向 / 按下蹲键 / 落地后取消
+        this.dash = false;         // 是否处于跑动状态
+        this.dashDir = 0;          // 跑动方向（1 右 / -1 左）
+        this.tapT = 99;            // 距离上一次按下方向键过了多久（秒）
+        this.tapDir = 0;           // 上一次按下的是哪个方向
+        this.prevLeft = false;     // 上一帧方向键状态，用于检测「按下瞬间」
+        this.prevRight = false;
     }
     Player.prototype = Object.create(Entity.prototype);
     Player.prototype.constructor = Player;
@@ -98,6 +105,12 @@
         this.runHeld = false;
         this.fireCd = 0;
         this.shots = 0;
+        this.dash = false;
+        this.dashDir = 0;
+        this.tapT = 99;
+        this.tapDir = 0;
+        this.prevLeft = false;
+        this.prevRight = false;
     };
 
     Player.prototype.setBig = function (big) {
@@ -200,6 +213,25 @@
         var wantDown = inp.isDown(this.index, 'down');
         var run = inp.isDown(this.index, 'run');
 
+        // 跑动状态机：必须「双击方向键」才进入跑动，一直按住方向键只是普通行走
+        this.tapT += dt;
+        var pressLeft = left && !this.prevLeft;
+        var pressRight = right && !this.prevRight;
+        this.prevLeft = left;
+        this.prevRight = right;
+        if (pressLeft || pressRight) {
+            var tapDirNow = pressLeft ? -1 : 1;
+            if (this.tapDir === tapDirNow && this.tapT <= MG.DASH_TAP_TIME) {
+                this.dash = true;
+                this.dashDir = tapDirNow;
+                this.tapDir = 0;      // 连按三下不会反复触发
+                this.tapT = 99;
+            } else {
+                this.tapDir = tapDirNow;
+                this.tapT = 0;
+            }
+        }
+
         // 火焰马里奥：按住 B（加速键）的瞬间发射一颗火球，同屏最多 MG.MAX_FIREBALLS 颗
         var runEdge = run && !this.runHeld;
         this.runHeld = run;
@@ -210,6 +242,12 @@
             var fby = this.y + (this.crouching ? 8 : Math.min(16, this.h * 0.4));
             g.entities.push(new Fireball(g, fbx, fby, this.dir, this));
             g.sfx.fire();
+        }
+
+        // B 键（加速键）按下的瞬间，如果正在移动，也可以直接进入跑动（方便手机只用一个键）
+        if (runEdge && Math.abs(this.vx) > 40) {
+            this.dash = true;
+            this.dashDir = this.dir;
         }
 
         // 下蹲：按“下”缩成蹲姿（脚底不动），小个子/大个子都能蹲，只在落地状态生效
@@ -232,8 +270,15 @@
             if (Math.abs(this.vx) <= f) this.vx = 0;
             else this.vx -= Math.sign(this.vx) * f;
         }
-        var maxSp = run ? MG.RUN_SPEED : MG.MAX_SPEED;
+        var maxSp = this.dash ? MG.RUN_SPEED : MG.MAX_SPEED;
         this.vx = Math.max(-maxSp, Math.min(maxSp, this.vx));
+
+        // 跑动取消条件：按下「下」/ 松开方向 / 反向跑
+        if (this.dash) {
+            if (wantDown || this.crouching) this.dash = false;
+            else if (!left && !right) this.dash = false;
+            else if ((left && this.dashDir > 0) || (right && this.dashDir < 0)) this.dash = false;
+        }
 
         // 跳跃：土狼时间 + 输入缓冲 + 松手截断形成小跳（蹲着不能跳）
         if (jump && !this.jumpHeld && !this.crouching) this.jumpBuffer = MG.JUMP_BUFFER;
@@ -259,6 +304,9 @@
 
         var wasGround = this.onGround;
         g.level.moveBody(this, dt);
+
+        // 跳跃完成后取消跑动状态（起跳时还在空中就保持跑动）
+        if (!wasGround && this.onGround && this.dash) this.dash = false;
 
         // 顶头：触发方块效果
         if (this.headHits) {
@@ -378,8 +426,9 @@
         g.clear();
 
         var flip = this.dir < 0;
+        var dy = 0;   // 跑动时的整体上下起伏（做出跑步的「颠」感）
         function R(x, y, w, h, color) {
-            g.drawRect(flip ? W - x - w : x, y, w, h, color);
+            g.drawRect(flip ? W - x - w : x, y + dy, w, h, color);
         }
 
         var cap = this.cap, capDark = this.capDark;
@@ -403,6 +452,9 @@
         var walking = this.onGround && Math.abs(this.vx) > 40;
         var phase = Math.floor(this.animT * 12) % 2;   // 两帧走路动画
         var jumping = !this.onGround;
+        var dashing = this.dash && Math.abs(this.vx) > 60;
+        var runPhase = Math.floor(this.animT * 26) % 4;   // 四帧跑步动画（节奏约走路的 2 倍）
+        if (dashing && this.onGround) dy = (runPhase % 2 === 1) ? -2 : 0;   // 蹬地那两帧整体抬起 2px
 
         if (!big) {
             if (this.crouching) {
@@ -446,6 +498,24 @@
                 R(14, 30, 7, 4, overalls);
                 R(3, 33, 9, 3, shoe);
                 R(15, 33, 9, 3, shoe);
+                if (dashing) { R(20, 18, 4, 5, cap); R(21, 23, 4, 4, skin); }
+            } else if (dashing && this.onGround) {
+                // -------- 小个子跑动：四帧大跨步 + 前臂摆动 --------
+                if (runPhase === 0) {
+                    R(1, 29, 9, 5, overalls); R(16, 30, 7, 4, overalls);
+                    R(0, 33, 12, 3, shoe);    R(16, 33, 9, 3, shoe);
+                } else if (runPhase === 1) {
+                    R(5, 29, 7, 4, overalls); R(15, 29, 8, 4, overalls);
+                    R(3, 32, 10, 3, shoe);    R(16, 32, 10, 3, shoe);
+                } else if (runPhase === 2) {
+                    R(2, 30, 8, 4, overalls); R(16, 29, 9, 5, overalls);
+                    R(1, 33, 10, 3, shoe);    R(17, 33, 8, 3, shoe);
+                } else {
+                    R(6, 30, 7, 4, overalls); R(14, 29, 8, 4, overalls);
+                    R(4, 33, 10, 3, shoe);    R(15, 31, 10, 3, shoe);
+                }
+                if (runPhase % 2 === 0) { R(20, 17, 4, 6, cap); R(21, 22, 4, 4, skin); }
+                else { R(2, 18, 4, 5, cap); R(1, 23, 4, 4, skin); }
             } else if (walking) {
                 if (phase === 0) {
                     R(3, 30, 7, 4, overalls);
@@ -511,6 +581,24 @@
                 R(14, 46, 8, 9, overalls);
                 R(2, 54, 11, 6, shoe);
                 R(14, 54, 11, 6, shoe);
+                if (dashing) { R(19, 27, 5, 8, cap); R(20, 35, 4, 4, skin); }
+            } else if (dashing && this.onGround) {
+                // -------- 大个子跑动：四帧大跨步，步幅比走路更大、节奏更快 --------
+                if (runPhase === 0) {
+                    R(1, 44, 9, 11, overalls); R(16, 46, 7, 9, overalls);
+                    R(0, 54, 13, 6, shoe);     R(17, 54, 8, 6, shoe);
+                } else if (runPhase === 1) {
+                    R(4, 46, 8, 8, overalls);  R(15, 46, 8, 8, overalls);
+                    R(2, 53, 11, 7, shoe);     R(15, 53, 11, 7, shoe);
+                } else if (runPhase === 2) {
+                    R(2, 46, 7, 9, overalls);  R(16, 44, 9, 11, overalls);
+                    R(1, 54, 8, 6, shoe);      R(14, 54, 13, 6, shoe);
+                } else {
+                    R(5, 46, 8, 8, overalls);  R(14, 46, 8, 8, overalls);
+                    R(4, 53, 11, 7, shoe);     R(14, 53, 11, 7, shoe);
+                }
+                if (runPhase % 2 === 0) { R(19, 26, 5, 8, cap); R(20, 34, 4, 4, skin); }
+                else { R(2, 27, 4, 7, cap); R(1, 34, 4, 4, skin); }
             } else if (walking) {
                 if (phase === 0) {
                     R(2, 46, 8, 9, overalls);
