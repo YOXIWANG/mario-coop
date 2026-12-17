@@ -117,9 +117,14 @@
             }
         }
         var feet2 = this.y + this.h;
+        var changed = (this.crouching !== !!on);
         this.crouching = !!on;
         this.h = on ? MG.CROUCH_H : BIG_H;
         this.y = feet2 - this.h;
+        // 蹲下 / 起身时踢一点尘，给按键一个即时反馈
+        if (changed && this.game && this.onGround) {
+            this.game.spawnDust(this.x + this.w / 2, feet2, 2);
+        }
     };
 
     Player.prototype.addScore = function (n) {
@@ -315,8 +320,8 @@
             ? (Math.sin(this.animT * 30) > 0 ? 0.35 : 1)
             : 1;
         if (!this.alive) sp.alpha = 1;
-        // 蹲姿：整体压扁一点，视觉高度接近蹲下的碰撞盒
-        sp.scaleY = (this.crouching && this.alive) ? 0.62 : 1;
+        // 蹲姿是独立像素姿势，不再整体压扁
+        sp.scaleY = 1;
 
         g.clear();
 
@@ -374,6 +379,29 @@
                 R(4, 33, 9, 3, shoe);
                 R(14, 33, 9, 3, shoe);
             }
+        } else if (this.crouching) {
+            // -------- 大个子蹲下：独立的 26x36 蹲姿（帽子压低、腿蜷起、手臂前伸） --------
+            R(3, 0, 19, 4, cap);
+            R(1, 4, 24, 3, cap);
+            R(2, 7, 4, 7, hair);
+            R(6, 7, 16, 10, skin);
+            R(16, 11, 3, 4, hair);
+            R(11, 16, 11, 3, hair);
+            R(4, 12, 3, 4, C.skinDark);
+            // 压短的上身
+            R(3, 18, 20, 6, cap);
+            R(14, 18, 9, 3, capDark);
+            R(5, 21, 16, 5, overalls);
+            R(8, 18, 3, 5, overalls);
+            R(15, 18, 3, 5, overalls);
+            // 手臂：一只在前撑地，一只收在身侧
+            R(0, 20, 5, 6, cap);
+            R(21, 20, 5, 5, skin);
+            // 蜷起的腿 + 鞋
+            R(4, 26, 8, 5, overalls);
+            R(14, 26, 8, 5, overalls);
+            R(2, 31, 11, 5, shoe);
+            R(14, 31, 11, 5, shoe);
         } else {
             // -------- 大个子 26x60 --------
             R(4, 0, 18, 5, cap);
