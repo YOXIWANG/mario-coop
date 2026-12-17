@@ -70,6 +70,11 @@
         this.spawnTx = tx;
         this.spawnTy = ty;
         this.crouching = false;
+        this.fire = false;        // 吃过火焰花：可以按 B 发射火球
+        this.starT = 0;           // 无敌星剩余时间（秒）
+        this.runHeld = false;      // 上一帧的加速键状态（用于检测按下瞬间）
+        this.fireCd = 0;           // 火球冷却
+        this.shots = 0;            // 场上属于自己的火球数量
     }
     Player.prototype = Object.create(Entity.prototype);
     Player.prototype.constructor = Player;
@@ -88,6 +93,11 @@
         this.sprite.rotation = 0;
         this.sprite.alpha = 1;
         this.sprite.visible = true;
+        this.fire = false;
+        this.starT = 0;
+        this.runHeld = false;
+        this.fireCd = 0;
+        this.shots = 0;
     };
 
     Player.prototype.setBig = function (big) {
@@ -97,6 +107,7 @@
         this.h = big ? BIG_H : SMALL_H;
         this.y = wasFeet - this.h;   // 保持脚底位置不变
         this.crouching = false;
+        if (!big) this.fire = false; // 掉回小个子时失去火焰能力
     };
 
     /** 蹲下 / 站起：脚底不变，只有高度变化；站起前检查头顶空间（大个子 60→36，小个子 36→26） */
@@ -166,6 +177,8 @@
 
         this.animT += dt;
         if (this.invuln > 0) this.invuln -= dt;
+        if (this.starT > 0) this.starT = Math.max(0, this.starT - dt);
+        if (this.fireCd > 0) this.fireCd -= dt;
 
         // 已到达终点：自动向右走一小段后站定
         if (this.finished) {
@@ -186,6 +199,18 @@
         var jump = inp.isDown(this.index, 'jump');
         var wantDown = inp.isDown(this.index, 'down');
         var run = inp.isDown(this.index, 'run');
+
+        // 火焰马里奥：按住 B（加速键）的瞬间发射一颗火球，同屏最多 MG.MAX_FIREBALLS 颗
+        var runEdge = run && !this.runHeld;
+        this.runHeld = run;
+        if (this.fire && runEdge && this.fireCd <= 0 && this.shots < MG.MAX_FIREBALLS) {
+            this.fireCd = MG.FIRE_COOLDOWN;
+            this.shots++;
+            var fbx = this.dir > 0 ? this.x + this.w - 2 : this.x - 12;
+            var fby = this.y + (this.crouching ? 8 : Math.min(16, this.h * 0.4));
+            g.entities.push(new Fireball(g, fbx, fby, this.dir, this));
+            g.sfx.fire();
+        }
 
         // 下蹲：按“下”缩成蹲姿（脚底不动），小个子/大个子都能蹲，只在落地状态生效
         var wantCrouch = wantDown && (this.onGround || this.crouching);
@@ -217,7 +242,9 @@
         this.coyote = this.onGround ? MG.COYOTE_TIME : this.coyote - dt;
 
         if (this.jumpBuffer > 0 && this.coyote > 0) {
-            this.vy = MG.JUMP_SPEED;
+            // 跑跳：水平速度越快，起跳初速越高（原版「助跑 + 跳」能跳得更高更远）
+            var runRatio = Math.min(Math.abs(this.vx) / MG.RUN_SPEED, 1);
+            this.vy = MG.JUMP_SPEED - MG.JUMP_RUN_BONUS * runRatio;
             this.jumpBuffer = 0;
             this.coyote = 0;
             this.onGround = false;
@@ -276,10 +303,33 @@
         this.invuln = Math.max(this.invuln, 0.6);
     };
 
-    /** 受伤：大个子变小，小个子死亡 */
+    /** 吃火焰花：小个子先变大，然后获得发射火球的能力 */
+    Player.prototype.eatFlower = function () {
+        if (this.small) this.setBig(true);
+        this.fire = true;
+        this.fireCd = 0;
+        this.invuln = Math.max(this.invuln, 0.6);
+        this.game.sfx.powerUp();
+    };
+
+    /** 吃无敌星：一段时间内无敌，撞到敌人直接把敌人消灭 */
+    Player.prototype.eatStar = function () {
+        this.starT = MG.STAR_TIME;
+        this.game.sfx.star();
+    };
+
+    Player.prototype.isStar = function () { return this.starT > 0; };
+
+    /** 受伤：火马里奥→大个子→小个子→死亡；无敌星期间完全免疫 */
     Player.prototype.hurt = function () {
-        if (this.invuln > 0 || !this.alive) return;
-        if (!this.small) {
+        if (this.invuln > 0 || !this.alive || this.starT > 0) return;
+        if (this.fire) {
+            this.fire = false;
+            this.setBig(true);
+            this.invuln = MG.INVULN_TIME;
+            this.game.sfx.shrink();
+            this.game.spawnDust(this.x + this.w / 2, this.y + this.h / 2, 5);
+        } else if (!this.small) {
             this.setBig(false);
             this.invuln = MG.INVULN_TIME;
             this.game.sfx.shrink();
@@ -335,6 +385,20 @@
         var cap = this.cap, capDark = this.capDark;
         var overalls = C.overalls, overallsDark = C.overallsDark;
         var skin = C.skin, hair = C.hair, shoe = C.shoe;
+
+        // 火焰马里奥：白衣红帽
+        if (this.fire) { overalls = C.fireWhite; overallsDark = C.fireWhiteDark; }
+        // 无敌星：整套配色快速循环（原版星星的彩虹闪烁）
+        if (this.starT > 0) {
+            var PAL = [
+                ['#FF4D4D', '#B32424', '#FFE066', '#FFF6C8'],
+                ['#4DFF7A', '#1FA34A', '#FFF066', '#FFFBD0'],
+                ['#4D9BFF', '#1F4FA3', '#FFFFFF', '#DCEBFF'],
+                ['#FFD24A', '#C98A0A', '#FFF3D6', '#FFFFFF']
+            ];
+            var pk = PAL[Math.floor(this.animT * 14) % PAL.length];
+            cap = pk[0]; capDark = pk[1]; overalls = pk[2]; overallsDark = pk[3];
+        }
 
         var walking = this.onGround && Math.abs(this.vx) > 40;
         var phase = Math.floor(this.animT * 12) % 2;   // 两帧走路动画
@@ -679,6 +743,170 @@
     };
 
     // ------------------------------------------------------------------
+    // 1-up 绿蘑菇：吃到直接加一条命
+    // ------------------------------------------------------------------
+    function OneUp(game, x, y) {
+        Mushroom.call(this, game, x, y);
+        this.isOneUp = true;
+    }
+    OneUp.prototype = Object.create(Mushroom.prototype);
+    OneUp.prototype.constructor = OneUp;
+
+    OneUp.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        g.drawRect(6, 2, 22, 8, '#28B44A');
+        g.drawRect(2, 8, 30, 10, '#28B44A');
+        g.drawRect(9, 5, 6, 6, '#FFFFFF');
+        g.drawRect(21, 6, 5, 5, '#FFFFFF');
+        g.drawRect(15, 11, 5, 5, '#FFFFFF');
+        g.drawRect(7, 18, 20, 15, '#FFF3D6');
+        g.drawRect(11, 22, 3, 4, '#2A1A0A');
+        g.drawRect(19, 22, 3, 4, '#2A1A0A');
+    };
+
+    // ------------------------------------------------------------------
+    // 火焰花道具：从方块里冒出来后固定在砖块顶上，只能吃到不能踩
+    // ------------------------------------------------------------------
+    function Flower(game, x, y) {
+        Entity.call(this, game, x, y, 34, 34);
+        this.isItem = true;
+        this.emerge = 0.5;
+        this.t = 0;
+    }
+    Flower.prototype = Object.create(Entity.prototype);
+    Flower.prototype.constructor = Flower;
+
+    Flower.prototype.update = function (dt) {
+        this.t += dt;
+        if (this.emerge > 0) {
+            this.emerge -= dt;
+            this.y -= 36 * dt;
+        }
+        this.sync();
+        this.draw();
+    };
+
+    Flower.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        var bob = Math.sin(this.t * 6) * 1.5;
+        // 茎和叶
+        g.drawRect(15, 18, 4, 16, C.flowerStem);
+        g.drawRect(9, 22, 6, 4, C.flowerStemDark);
+        g.drawRect(19, 26, 6, 4, C.flowerStem);
+        // 花冠（四片花瓣 + 花心）
+        g.drawCircle(17, 12 + bob, 11, C.flowerPetalDark);
+        g.drawCircle(17, 12 + bob, 9, C.flowerPetal);
+        g.drawRect(9, 4 + bob, 6, 8, C.flowerPetal);
+        g.drawRect(19, 4 + bob, 6, 8, C.flowerPetal);
+        g.drawRect(13, 9 + bob, 8, 6, C.flowerCore);
+        // 眼睛
+        g.drawRect(14, 10 + bob, 2, 3, C.starEye);
+        g.drawRect(19, 10 + bob, 2, 3, C.starEye);
+    };
+
+    // ------------------------------------------------------------------
+    // 无敌星道具：会弹跳着往前蹦，吃到后短暂无敌
+    // ------------------------------------------------------------------
+    function Star(game, x, y) {
+        Entity.call(this, game, x, y, 30, 30);
+        this.isItem = true;
+        this.vx = 120;
+        this.emerge = 0.4;
+        this.t = 0;
+    }
+    Star.prototype = Object.create(Entity.prototype);
+    Star.prototype.constructor = Star;
+
+    Star.prototype.update = function (dt) {
+        this.t += dt;
+        if (this.emerge > 0) {
+            this.emerge -= dt;
+            this.y -= 42 * dt;
+            this.sync();
+            this.draw();
+            return;
+        }
+        this.vy += MG.GRAVITY * dt;
+        if (this.vy > MG.MAX_FALL) this.vy = MG.MAX_FALL;
+        this.hitWallX = 0;
+        this.game.level.moveBody(this, dt);
+        if (this.hitWallX) this.vx = -this.vx;
+        if (this.onGround) { this.vy = -520; }   // 落地就再弹起来（原版星星一直在蹦）
+        if (this.y > MG.PIT_Y) { this.destroy(); return; }
+        this.sync();
+        this.draw();
+    };
+
+    Star.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        var COLORS = ['#FFD84A', '#FF9A3C', '#FF6A6A', '#8CE0FF'];
+        var col = COLORS[Math.floor(this.t * 10) % COLORS.length];
+        var spin = Math.sin(this.t * 8) * 0.25 + 1;
+        var pts = [];
+        for (var i = 0; i < 10; i++) {
+            var a = -Math.PI / 2 + i * Math.PI / 5;
+            var rr = (i % 2 === 0 ? 13 : 6) * spin;
+            pts.push(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        g.drawPoly(15, 15, pts, col);
+        g.drawCircle(15, 15, 4, '#FFFFFF');
+        g.drawRect(11, 13, 2, 4, C.starEye);
+        g.drawRect(17, 13, 2, 4, C.starEye);
+    };
+
+    // ------------------------------------------------------------------
+    // 火球：火焰马里奥按 B 发射，贴地弹跳，撞墙消失，碰到敌人直接消灭
+    // ------------------------------------------------------------------
+    function Fireball(game, x, y, dir, owner) {
+        Entity.call(this, game, x, y, 16, 16);
+        this.isFireball = true;
+        this.owner = owner;
+        this.dir = dir > 0 ? 1 : -1;
+        this.vx = this.dir * MG.FIRE_SPEED;
+        this.vy = -140;
+        this.life = 3.0;
+        this.t = 0;
+    }
+    Fireball.prototype = Object.create(Entity.prototype);
+    Fireball.prototype.constructor = Fireball;
+
+    Fireball.prototype.destroy = function () {
+        if (this.remove) return;
+        this.remove = true;
+        if (this.owner && this.owner.shots > 0) this.owner.shots--;
+        this.sprite.removeSelf();
+    };
+
+    Fireball.prototype.update = function (dt) {
+        this.t += dt;
+        this.life -= dt;
+        if (this.life <= 0) { this.destroy(); return; }
+        if (this.game.isFarOffscreen(this)) { this.destroy(); return; }
+
+        this.vy += MG.GRAVITY * 1.15 * dt;
+        if (this.vy > MG.MAX_FALL) this.vy = MG.MAX_FALL;
+        this.hitWallX = 0;
+        this.game.level.moveBody(this, dt);
+        if (this.hitWallX) { this.destroy(); return; }      // 撞墙炸掉
+        if (this.onGround && this.vy === 0) this.vy = -430; // 触地弹起
+        if (this.y > MG.PIT_Y) { this.destroy(); return; }
+        this.sync();
+        this.draw();
+    };
+
+    Fireball.prototype.draw = function () {
+        var g = this.sprite.graphics;
+        g.clear();
+        var r = 8 + Math.sin(this.t * 26) * 1.2;
+        g.drawCircle(8, 8, r, C.fireballDark);
+        g.drawCircle(8, 8, r - 2, C.fireball);
+        g.drawCircle(8 + this.dir * 1.5, 8, r - 4.5, C.fireballCore);
+    };
+
+    // ------------------------------------------------------------------
     // 金币
     // ------------------------------------------------------------------
     function Coin(game, x, y) {
@@ -843,6 +1071,10 @@
     MG.Goomba = Goomba;
     MG.Koopa = Koopa;
     MG.Mushroom = Mushroom;
+    MG.OneUp = OneUp;
+    MG.Flower = Flower;
+    MG.Star = Star;
+    MG.Fireball = Fireball;
     MG.Coin = Coin;
     MG.Debris = Debris;
     MG.Dust = Dust;

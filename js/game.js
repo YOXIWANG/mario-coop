@@ -77,6 +77,8 @@
     Sfx.prototype.die = function () { this.seq([660, 520, 400, 260, 160], 'square', 0.06, 0.11); };
     Sfx.prototype.oneUp = function () { this.seq([784, 1047, 1319], 'square', 0.05, 0.09); };
     Sfx.prototype.step = function () { this.blip(140, 90, 0.04, 'square', 0.02); };
+    Sfx.prototype.fire = function () { this.blip(760, 300, 0.09, 'sawtooth', 0.045); };
+    Sfx.prototype.star = function () { this.seq([784, 1047, 784, 1319, 1047], 'square', 0.05, 0.06); };
     Sfx.prototype.clear = function () { this.seq([523, 659, 784, 1047, 1319, 1568], 'square', 0.06, 0.13); };
 
     // ==================================================================
@@ -116,7 +118,7 @@
         this.p2Info.x = DW - 350; this.p2Info.y = 46;
 
         this.hint = mkText(16, '#FFFFFF', false);
-        this.hint.text = 'P1: A/D 移动 · W/空格 跳 · S 下蹲/进管 · 左Shift 加速    P2: ←/→ 移动 · ↑ 跳 · ↓ 下蹲 · 右Shift 加速    P 暂停';
+        this.hint.text = 'P1: A/D 移动 · W/空格 跳 · S 下蹲/进管 · 左Shift 加速(火力者=发射火球)    P2: ←/→ 移动 · ↑ 跳 · ↓ 下蹲 · 右Shift 加速/发射    P 暂停';
         this.hint.width = DW;
         this.hint.align = 'center';
         this.hint.pos(0, DH - 38);
@@ -150,10 +152,16 @@
         }
 
         var lives = function (p) { return g.infiniteLives ? '999' : String(Math.max(0, p.lives)); };
-        var a = '分数 ' + pad(g.p1.score, 6) + '   金币 x' + g.p1.coins + '   生命 x' + lives(g.p1);
+        var extra = function (p) {
+            var s = '';
+            if (p.fire) s += ' · 火力';
+            if (p.starT > 0) s += ' · ★' + Math.ceil(p.starT) + 's';
+            return s;
+        };
+        var a = '分数 ' + pad(g.p1.score, 6) + '   金币 x' + g.p1.coins + '   生命 x' + lives(g.p1) + extra(g.p1);
         if (a !== this._ca) { this.p1Info.text = a; this._ca = a; }
         if (p2on) {
-            var b = '分数 ' + pad(g.p2.score, 6) + '   金币 x' + g.p2.coins + '   生命 x' + lives(g.p2);
+            var b = '分数 ' + pad(g.p2.score, 6) + '   金币 x' + g.p2.coins + '   生命 x' + lives(g.p2) + extra(g.p2);
             if (b !== this._cb) { this.p2Info.text = b; this._cb = b; }
         }
         var t = g.timerEnabled ? ('时间 ' + pad(Math.max(0, Math.ceil(g.levelTime)), 3)) : '时间 ∞';
@@ -288,6 +296,7 @@
                 p.coins = s.coins || 0;
                 p.lives = s.lives === undefined ? MG.LIVES : s.lives;
                 if (s.big) { p.setBig(true); p.sync(); }
+                if (s.fire && !p.small) p.fire = true;   // 火力状态跨关继承
                 p.respawnTx = level.spawnP1.tx + i * 3;
                 p.invuln = 1.2;
             }
@@ -342,9 +351,9 @@
     Game.prototype.snapshot = function () {
         if (!this.p1) return null;
         var snap = {
-            p1: { score: this.p1.score, coins: this.p1.coins, lives: this.p1.lives, big: !this.p1.small }
+            p1: { score: this.p1.score, coins: this.p1.coins, lives: this.p1.lives, big: !this.p1.small, fire: !!this.p1.fire }
         };
-        if (this.p2) snap.p2 = { score: this.p2.score, coins: this.p2.coins, lives: this.p2.lives, big: !this.p2.small };
+        if (this.p2) snap.p2 = { score: this.p2.score, coins: this.p2.coins, lives: this.p2.lives, big: !this.p2.small, fire: !!this.p2.fire };
         return snap;
     };
 
@@ -578,6 +587,7 @@
         }
 
         this.resolveEnemyCollisions();
+        this.resolveFireballCollisions();
         this.resolveItemCollisions();
         this.checkWarp(dt);
         this.checkGoal();
@@ -621,6 +631,15 @@
                 if (!p.alive || p.finished || p.remove) continue;
                 if (!e.aabb(p)) continue;
 
+                // 无敌星：撞到敌人直接把敌人消灭（自己不掉血）
+                if (p.starT > 0) {
+                    e.destroy();
+                    this.sfx.stomp();
+                    p.addScore(MG.SCORE_STOMP);
+                    this.spawnFloatText(e.x + e.w / 2 - 14, e.y - 8, '★ +' + MG.SCORE_STOMP, '#FFD84A');
+                    continue;
+                }
+
                 // 龟壳静止状态：踩上去或被碰到都算踢壳
                 if (e.shell && !e.sliding) {
                     e.kick(p.x + p.w / 2 < e.x + e.w / 2 ? 1 : -1);
@@ -647,6 +666,27 @@
         }
     };
 
+    // ---------------- 碰撞：火球 vs 敌人 ----------------
+    Game.prototype.resolveFireballCollisions = function () {
+        for (var i = 0; i < this.entities.length; i++) {
+            var fb = this.entities[i];
+            if (!fb.isFireball || fb.remove) continue;
+            for (var j = 0; j < this.entities.length; j++) {
+                var e = this.entities[j];
+                if (!e.isEnemy || e.remove) continue;
+                if (!fb.aabb(e)) continue;
+                var ex = e.x + e.w / 2, ey = e.y;
+                e.destroy();
+                if (fb.owner) fb.owner.addScore(MG.SCORE_STOMP);
+                this.spawnFloatText(ex - 16, ey - 10, '火球 +' + MG.SCORE_STOMP, '#FF9A3C');
+                this.sfx.stomp();
+                this.spawnDust(ex, ey + 10, 3);
+                fb.destroy();
+                break;
+            }
+        }
+    };
+
     // ---------------- 碰撞：玩家 vs 道具 ----------------
     Game.prototype.resolveItemCollisions = function () {
         var players = this.players || [this.p1, this.p2];
@@ -658,11 +698,31 @@
                 if (!p.alive || p.finished) continue;
                 if (!it.aabb(p)) continue;
 
-                if (it instanceof MG.Mushroom) {
+                if (it.isOneUp) {
+                    if (it.emerge > 0) continue;
+                    p.lives += 1;
+                    p.addScore(MG.SCORE_MUSHROOM);
+                    this.sfx.oneUp();
+                    this.spawnFloatText(it.x + 4, it.y - 10, '1-UP', '#7CFF7C');
+                    this.hud.refresh();
+                    it.destroy();
+                } else if (it instanceof MG.Mushroom) {
                     if (it.emerge > 0) continue;
                     p.grow();
                     p.addScore(MG.SCORE_MUSHROOM);
                     this.spawnFloatText(it.x + 4, it.y - 10, '+' + MG.SCORE_MUSHROOM, '#7CFF7C');
+                    it.destroy();
+                } else if (it instanceof MG.Flower) {
+                    if (it.emerge > 0) continue;
+                    p.eatFlower();
+                    p.addScore(MG.SCORE_FLOWER);
+                    this.spawnFloatText(it.x + 4, it.y - 10, '火力 +' + MG.SCORE_FLOWER, '#FF9A3C');
+                    it.destroy();
+                } else if (it instanceof MG.Star) {
+                    if (it.emerge > 0) continue;
+                    p.eatStar();
+                    p.addScore(MG.SCORE_STAR);
+                    this.spawnFloatText(it.x + 4, it.y - 10, '无敌 ★ +' + MG.SCORE_STAR, '#FFD84A');
                     it.destroy();
                 } else if (it instanceof MG.Coin) {
                     if (it.popping) continue;   // 从方块弹出来的金币不重复拾取
@@ -696,6 +756,32 @@
             m.vx = player.dir > 0 ? 90 : -90;
             this.entities.push(m);
             this.sfx.powerUp();
+        } else if (ch === 'U') {
+            this.level.set(tx, ty, 'X');
+            this.invalidateTile(tx, ty);
+            player.addScore(MG.SCORE_BLOCK);
+            var up = new MG.OneUp(this, tx * T + 3, ty * T + T - 20);
+            up.emerge = 0.45;
+            up.vx = player.dir > 0 ? 90 : -90;
+            this.entities.push(up);
+            this.sfx.powerUp();
+        } else if (ch === 'F') {
+            this.level.set(tx, ty, 'X');
+            this.invalidateTile(tx, ty);
+            player.addScore(MG.SCORE_BLOCK);
+            var fl = new MG.Flower(this, tx * T + 3, ty * T + T - 16);
+            fl.emerge = 0.45;
+            this.entities.push(fl);
+            this.sfx.powerUp();
+        } else if (ch === 'K') {
+            this.level.set(tx, ty, 'X');
+            this.invalidateTile(tx, ty);
+            player.addScore(MG.SCORE_BLOCK);
+            var st = new MG.Star(this, tx * T + 5, ty * T + 4);
+            st.emerge = 0.4;
+            st.vx = player.dir > 0 ? 120 : -120;
+            this.entities.push(st);
+            this.sfx.star();
         } else if (ch === 'B') {
             if (!player.small) {
                 this.level.set(tx, ty, ' ');

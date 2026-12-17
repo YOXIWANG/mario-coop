@@ -18,8 +18,9 @@ window.MG = window.MG || {};
     MG.ACCEL = 2400;           // 地面水平加速度
     MG.AIR_ACCEL = 1800;       // 空中水平加速度
     MG.FRICTION = 2800;        // 松手后的地面摩擦
-    MG.MAX_SPEED = 330;        // 最大水平速度（跑动）
-    MG.JUMP_SPEED = -900;      // 起跳初速度（约 4 格高）
+    MG.MAX_SPEED = 330;        // 最大水平速度（走路）
+    MG.JUMP_SPEED = -900;      // 站立起跳初速度（约 4 格高）
+    MG.JUMP_RUN_BONUS = 180;   // 跑跳加成：起跳瞬间水平速度越快，跳跃初速越高（原版跑跳更高更远）
     MG.JUMP_CUT = -320;        // 松开跳跃键后上升速度被截断到的值（小跳）
     MG.COYOTE_TIME = 0.1;      // 土狼时间：离开平台后仍可起跳的宽限
     MG.JUMP_BUFFER = 0.12;     // 跳跃缓冲：落地前提前按跳也会生效
@@ -39,6 +40,12 @@ window.MG = window.MG || {};
     MG.SCORE_BLOCK = 200;      // 顶出道具得分
     MG.SCORE_BREAK = 50;       // 顶碎砖块得分
     MG.SCORE_MUSHROOM = 1000;  // 吃到蘑菇得分
+    MG.SCORE_FLOWER = 1000;    // 吃到火焰花得分
+    MG.SCORE_STAR = 1000;      // 吃到无敌星得分
+    MG.STAR_TIME = 10;         // 无敌星持续时间（秒）
+    MG.FIRE_COOLDOWN = 0.26;   // 两发火球的最短间隔
+    MG.FIRE_SPEED = 620;       // 火球水平速度
+    MG.MAX_FIREBALLS = 2;      // 同屏火球上限（每人）
     MG.SCORE_CLEAR = 5000;     // 通关奖励
 
     // ---------- 关卡计时（SMB 风格：时间单位 × 每单位秒数）----------
@@ -83,6 +90,25 @@ window.MG = window.MG || {};
         coin: '#FFC733',
         coinDark: '#C98A0A',
         coinLight: '#FFF0A8',
+
+        // ---- 火焰马里奥 / 火球 ----
+        fireWhite: '#F8F8FF',   // 火马里奥的白衣
+        fireWhiteDark: '#CFCFE2',
+        fireball: '#FF7B2E',
+        fireballCore: '#FFE066',
+        fireballDark: '#C24C10',
+
+        // ---- 火焰花 ----
+        flowerStem: '#2FA23C',
+        flowerStemDark: '#1B6B26',
+        flowerPetal: '#FF8A3C',
+        flowerPetalDark: '#E5342A',
+        flowerCore: '#FFF3D6',
+
+        // ---- 无敌星 ----
+        starBody: '#FFD84A',
+        starDark: '#E8A020',
+        starEye: '#2A1A0A',
 
         goomba: '#8E4B22',
         goombaDark: '#5E2E12',

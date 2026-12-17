@@ -16,7 +16,7 @@
     var C = MG.C;
 
     var SOLID = {
-        '#': 1, 'B': 1, '?': 1, 'M': 1, 'X': 1, '=': 1,
+        '#': 1, 'B': 1, '?': 1, 'M': 1, 'F': 1, 'K': 1, 'U': 1, 'X': 1, '=': 1,
         '[': 1, ']': 1, '{': 1, '}': 1, 'c': 1,
         'C': 1, 'D': 1, 'S': 1, 'T': 1, 'V': 1
     };
@@ -368,7 +368,7 @@
             case '#': drawGround(g, px, py); break;
             case 'B': drawBrick(g, px, py); break;
             case '?': drawBlock(g, px, py, '?'); break;
-            case 'M': drawBlock(g, px, py, 'M'); break;
+            case 'M': case 'F': case 'K': case 'U': drawBlock(g, px, py, '?'); break;
             case 'X': drawUsed(g, px, py); break;
             case '=': drawPlatform(g, px, py); break;
             case '[': case ']': case '{': case '}': drawPipe(g, px, py, ch); break;
@@ -387,18 +387,22 @@
     //   MG.LEVELS 是关卡表，按顺序通关；MG.buildLevel(i) 返回第 i 关
     // ------------------------------------------------------------------
 
-    /** 1-1 双子星原野：草地，教学 + 跑跳 + 台阶（宽 168 格） */
+    /** 1-1 双子星原野：草地，教学 → 跑跳 → 台阶 → 冲刺（宽 216 格，四处断崖） */
     function buildGrass() {
-        var L = new Level(168, 18);
+        var L = new Level(216, 18);
         L.name = '1-1 双子星原野';
         L.theme = 'grass';
 
-        // 地面（中间两处断崖）
-        L.ground(0, 67);
-        L.ground(70, 34);
-        L.ground(107, 61);
-        L.pit(67, 3);
-        L.pit(104, 3);
+        // 地面（四处断崖，后两处更宽，必须助跑起跳）
+        L.ground(0, 58);
+        L.ground(61, 31);
+        L.ground(96, 44);
+        L.ground(144, 32);
+        L.ground(180, 36);
+        L.pit(58, 3);
+        L.pit(92, 4);
+        L.pit(140, 4);
+        L.pit(176, 4);
 
         // --- 第一段：教学区 ---
         L.set(9, 11, '?');
@@ -417,65 +421,84 @@
         L.pipe(55, 4);
         // 隐藏入口：站在 55 号高水管顶上按「下」钻进地下宝库
         L.warp(55, 11);
-        L.coinRow(58, 9, 4);
-        L.enemy('goomba', 61);
+        L.coinRow(55, 9, 3);
         // 断崖上的金币
-        L.coin(67, 12);
-        L.coin(68, 11);
-        L.coin(69, 12);
+        L.coin(58, 12);
+        L.coin(59, 11);
+        L.coin(60, 12);
 
         // --- 第二段：跑跳与浮空平台 ---
-        L.fill(72, 11, 5, 1, '=');
-        L.coinRow(72, 10, 5);
-        L.enemy('goomba', 78);
-        L.enemy('goomba', 82);
-        L.set(84, 11, 'B');
-        L.set(85, 11, '?');
-        L.set(86, 11, 'B');
-        L.set(87, 11, '?');
-        L.set(88, 11, 'B');
-        L.pipe(92, 2);
-        L.set(96, 11, '?');
-        L.enemy('koopa', 98);
-        L.coinRow(100, 9, 4);
-        L.coin(104, 12);
-        L.coin(105, 11);
-        L.coin(106, 12);
+        L.fill(63, 11, 5, 1, '=');
+        L.coinRow(63, 10, 5);
+        L.enemy('goomba', 70);
+        L.enemy('goomba', 74);
+        L.set(78, 11, 'B');
+        L.set(79, 11, '?');
+        L.set(80, 11, 'B');
+        L.set(81, 11, 'U');            // 1-up 绿蘑菇
+        L.set(82, 11, 'B');
+        L.pipe(86, 2);
+        L.set(88, 8, '?');
+        L.enemy('koopa', 90);
+        L.coinRow(92, 10, 4);
 
-        // --- 第三段：冲刺与台阶 ---
-        L.enemy('goomba', 110);
-        L.enemy('goomba', 112);
-        L.fill(114, 11, 5, 1, '=');
-        L.coinRow(114, 10, 5);
-        L.set(121, 11, '?');
-        L.set(125, 11, 'M');
-        L.stairs(130, 4);
-        L.enemy('goomba', 140);
+        // --- 第三段：台阶 + 火焰花 + 星星 ---
+        L.stairs(98, 4);
+        L.enemy('goomba', 104);
+        L.enemy('goomba', 107);
+        L.set(110, 11, 'F');            // 火焰花
+        L.fill(112, 11, 5, 1, '=');
+        L.coinRow(112, 10, 5);
+        L.pipe(120, 3);
+        L.enemy('koopa', 126);
+        L.set(130, 11, 'B');
+        L.set(131, 11, '?');
+        L.set(132, 11, 'K');            // 无敌星
+        L.set(133, 11, '?');
+        L.set(134, 11, 'B');
+        L.enemy('goomba', 137);
+        L.coinRow(140, 11, 4);
+
+        // --- 第四段：连续敌人与高低差 ---
+        L.stairs(146, 5);
+        L.fill(154, 11, 6, 1, '=');
+        L.coinRow(154, 10, 6);
+        L.enemy('goomba', 162);
+        L.enemy('goomba', 165);
+        L.set(168, 10, 'M');
+        L.enemy('koopa', 171);
+        L.coinRow(176, 11, 4);
+
+        // --- 第五段：终局台阶 ---
+        L.enemy('goomba', 184);
+        L.enemy('goomba', 187);
+        L.set(190, 11, '?');
+        L.stairs(194, 6);
 
         // 终点
-        L.flagTx = 146;
-        L.castleTx = 152;
-        L.fill(152, 11, 5, 4, 'c');
-        L.fill(151, 10, 7, 1, 'c');
-        L.set(154, 13, ' ');
-        L.set(154, 14, ' ');
-        L.checkpointTx = 84;
+        L.flagTx = 203;
+        L.castleTx = 209;
+        L.fill(209, 11, 5, 4, 'c');
+        L.fill(208, 10, 7, 1, 'c');
+        L.set(211, 13, ' ');
+        L.set(211, 14, ' ');
+        L.checkpointTx = 110;
 
         return L;
     }
 
-    /** 1-2 地下砖窟：低矮洞顶、窄路、多坑，敌人更密（宽 152 格） */
+    /** 1-2 地下砖窟：低矮洞顶、窄路、多坑，敌人更密（宽 196 格） */
     function buildCave() {
-        var L = new Level(152, 18);
+        var L = new Level(196, 18);
         L.name = '1-2 地下砖窟';
         L.theme = 'cave';
 
         // 洞顶与地面
-        L.ceiling(0, 152, 3, 'C');
-        L.base(0, 152, 'D', 3);
+        L.ceiling(0, 196, 3, 'C');
+        L.base(0, 196, 'D', 3);
 
         // 洞顶垂下的岩锥（纯装饰但也会挡头，跳太高会顶到）
-        var spikes = [8, 19, 26, 41, 49, 64, 73, 88, 97, 110, 118, 127];
+        var spikes = [8, 19, 26, 41, 49, 64, 73, 88, 97, 110, 118, 127, 136, 145, 158, 167, 176, 184];
         for (var s = 0; s < spikes.length; s++) {
             L.set(spikes[s], 3, 'V');
         }
@@ -519,6 +542,7 @@
         L.coin(94, 11);
         L.slab(96, 10, 5, 'S');
         L.set(98, 8, '?');
+        L.set(100, 10, 'F');           // 火焰花
         L.enemy('koopa', 104);
 
         // --- 第三段：最后冲刺 ---
@@ -526,25 +550,44 @@
         L.set(115, 10, 'M');
         L.enemy('goomba', 118);
         L.enemy('goomba', 120);
-        L.pit(124, 3);
+        L.set(122, 10, 'K');           // 无敌星
+        L.pit(124, 4);
         L.slab(127, 10, 4, 'S');
         L.coinRow(127, 9, 4);
+        L.stairs(132, 5, 'S');
+        L.enemy('goomba', 140);
+        L.enemy('koopa', 143);
+        L.slab(147, 9, 5, 'S');
+        L.set(148, 7, '?');
+        L.set(150, 10, 'U');           // 1-up 绿蘑菇
+        L.enemy('goomba', 154);
+
+        // --- 第四段：窄坑连跳 ---
+        L.pit(158, 3);
+        L.slab(162, 10, 4, 'S');
+        L.coinRow(162, 9, 4);
+        L.enemy('koopa', 167);
+        L.pit(171, 3);
+        L.slab(175, 10, 5, 'S');
+        L.set(177, 8, '?');
+        L.enemy('goomba', 180);
+        L.enemy('goomba', 182);
 
         // 终点
-        L.flagTx = 133;
-        L.castleTx = 139;
-        L.fill(139, 11, 5, 4, 'c');
-        L.fill(138, 10, 7, 1, 'c');
-        L.set(141, 13, ' ');
-        L.set(141, 14, ' ');
-        L.checkpointTx = 76;
+        L.flagTx = 186;
+        L.castleTx = 190;
+        L.fill(190, 11, 5, 4, 'c');
+        L.fill(189, 10, 7, 1, 'c');
+        L.set(192, 13, ' ');
+        L.set(192, 14, ' ');
+        L.checkpointTx = 108;
 
         return L;
     }
 
-    /** 1-3 云端栈道：没有连续地面，全靠云台跳跃（宽 140 格） */
+    /** 1-3 云端栈道：没有连续地面，全靠云台跳跃（宽 184 格） */
     function buildSky() {
-        var L = new Level(140, 18);
+        var L = new Level(184, 18);
         L.name = '1-3 云端栈道';
         L.theme = 'sky';
 
@@ -583,22 +626,39 @@
         L.enemy('goomba', 89);
         L.slab(93, 12, 5, 'T');
         L.coinRow(94, 11, 4);
-        L.slab(101, 14, 5, 'T');
-        L.slab(109, 13, 4, 'T');
-        L.set(110, 11, '?');
+        L.slab(100, 14, 5, 'T');
+        L.slab(108, 13, 4, 'T');
+        L.set(109, 10, 'F');           // 火焰花
+
+        // 终段：更高的落差与更密的敌人
+        L.base(115, 7, 'T', 3);
+        L.enemy('goomba', 118);
+        L.set(117, 11, 'U');           // 1-up 绿蘑菇
+        L.set(120, 11, 'K');           // 无敌星
+        L.slab(125, 12, 5, 'T');
+        L.coinRow(126, 11, 4);
+        L.slab(133, 14, 4, 'T');
+        L.enemy('koopa', 134, 13);
+        L.slab(140, 12, 6, 'T');
+        L.set(142, 10, '?');
+        L.enemy('goomba', 143, 11);
+        L.slab(149, 14, 5, 'T');
+        L.base(157, 6, 'T', 3);
+        L.enemy('goomba', 159);
+        L.slab(166, 13, 4, 'T');
+        L.coinRow(166, 12, 4);
 
         // 终点平台
-        L.base(116, 24, 'T', 3);
-        L.fill(132, 11, 5, 4, 'c');
-        L.fill(131, 10, 7, 1, 'c');
-        L.set(134, 13, ' ');
-        L.set(134, 14, ' ');
-        L.coinRow(118, 12, 4);
-        L.enemy('goomba', 122);
-        L.enemy('koopa', 124);
-        L.flagTx = 126;
-        L.castleTx = 132;
-        L.checkpointTx = 84;
+        L.base(172, 12, 'T', 3);
+        L.fill(178, 11, 5, 4, 'c');
+        L.fill(177, 10, 7, 1, 'c');
+        L.set(180, 13, ' ');
+        L.set(180, 14, ' ');
+        L.coinRow(173, 12, 4);
+        L.enemy('goomba', 175);
+        L.flagTx = 173;
+        L.castleTx = 178;
+        L.checkpointTx = 115;
 
         return L;
     }
