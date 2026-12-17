@@ -27,6 +27,8 @@ window.MG = window.MG || {};
     MG.INVULN_TIME = 1.6;      // 受伤后的无敌时间
     MG.DEATH_DELAY = 1.2;      // 死亡动画到复活的间隔
     MG.PIT_Y = MG.DESIGN_H + 240;  // 掉到这个高度以下判定坠落死亡
+    MG.RUN_SPEED = 440;        // 按住加速键（B / Shift）时的最大速度
+    MG.CROUCH_H = 36;          // 蹲下时的高度
 
     // ---------- 规则 ----------
     MG.LIVES = 3;              // 每名玩家的初始生命
@@ -37,6 +39,11 @@ window.MG = window.MG || {};
     MG.SCORE_BREAK = 50;       // 顶碎砖块得分
     MG.SCORE_MUSHROOM = 1000;  // 吃到蘑菇得分
     MG.SCORE_CLEAR = 5000;     // 通关奖励
+
+    // ---------- 关卡计时（SMB 风格：时间单位 × 每单位秒数）----------
+    MG.TIME_LIMIT = 400;       // 每关初始时间单位
+    MG.TIME_TICK = 0.4;        // 每个时间单位对应的真实秒数（400 单位 ≈ 160 秒）
+    MG.TIME_BONUS = 50;        // 通关时每剩余 1 单位时间折算的分数
 
     // ---------- 配色 ----------
     MG.C = {
@@ -125,12 +132,26 @@ window.MG = window.MG || {};
 
     // ---------- 键位（桌面端） ----------
     // 使用 KeyboardEvent.code，避免输入法/大小写干扰
+    // 每个玩家：left / right / jump / down（下蹲·进水管）/ run（加速）
     MG.KEYS = [
-        { left: ['KeyA'], right: ['KeyD'], jump: ['KeyW', 'Space'] },        // 玩家 1
-        { left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['ArrowUp'] }    // 玩家 2
+        { left: ['KeyA'], right: ['KeyD'], jump: ['KeyW', 'Space'], down: ['KeyS'], run: ['ShiftLeft'] },
+        { left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['ArrowUp'], down: ['ArrowDown'], run: ['ShiftRight'] }
     ];
     MG.KEY_PAUSE = ['KeyP', 'Escape'];
     MG.KEY_RESTART = ['KeyR'];
     MG.KEY_START = ['Enter', 'Space'];
 
+    // ---------- 触屏手柄配色（NES 风格） ----------
+    MG.PAD = {
+        body: 'rgba(20,24,44,0.42)',
+        bodyLine: 'rgba(255,255,255,0.28)',
+        cross: 'rgba(18,20,36,0.72)',
+        crossLine: 'rgba(255,255,255,0.22)',
+        arrow: 'rgba(255,255,255,0.92)',
+        btnA: '#E5342A',
+        btnB: '#C8752B',
+        btnLine: 'rgba(255,255,255,0.75)'
+    };
+
 })(window.MG);
+

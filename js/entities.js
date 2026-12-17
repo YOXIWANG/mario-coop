@@ -69,6 +69,7 @@
         this.respawnTy = ty;
         this.spawnTx = tx;
         this.spawnTy = ty;
+        this.crouching = false;
     }
     Player.prototype = Object.create(Entity.prototype);
     Player.prototype.constructor = Player;
@@ -80,6 +81,7 @@
         this.vx = 0; this.vy = 0;
         this.alive = true;
         this.finished = false;
+        this.out = false;
         this.invuln = 1.2;      // 复活后短暂无敌，避免刚出生就被撞死
         this.deadTimer = 0;
         this.dir = 1;
@@ -94,6 +96,30 @@
         this.w = big ? BIG_W : SMALL_W;
         this.h = big ? BIG_H : SMALL_H;
         this.y = wasFeet - this.h;   // 保持脚底位置不变
+        this.crouching = false;
+    };
+
+    /** 蹲下 / 站起：脚底不变，只有高度变化；站起前检查头顶空间 */
+    Player.prototype.setCrouch = function (on) {
+        if (!on && this.crouching) {
+            // 试图站起：头顶两格内有实心块就继续蹲着
+            var lv = this.game.level;
+            var feet = this.y + this.h;
+            var topY = feet - BIG_H;
+            var tx0 = Math.floor((this.x + 2) / T);
+            var tx1 = Math.floor((this.x + this.w - 2) / T);
+            var ty0 = Math.floor(topY / T);
+            var ty1 = Math.floor((this.y + this.h - 2) / T);
+            for (var tx = tx0; tx <= tx1; tx++) {
+                for (var ty = ty0; ty <= ty1; ty++) {
+                    if (lv.isSolidAt(tx, ty)) return;
+                }
+            }
+        }
+        var feet2 = this.y + this.h;
+        this.crouching = !!on;
+        this.h = on ? MG.CROUCH_H : BIG_H;
+        this.y = feet2 - this.h;
     };
 
     Player.prototype.addScore = function (n) {
@@ -151,10 +177,19 @@
         var left = inp.isDown(this.index, 'left');
         var right = inp.isDown(this.index, 'right');
         var jump = inp.isDown(this.index, 'jump');
+        var wantDown = inp.isDown(this.index, 'down');
+        var run = inp.isDown(this.index, 'run');
+
+        // 下蹲：大个子按“下”缩成蹲姿（脚底不动），站起来前检查头顶有没有空间
+        var wantCrouch = wantDown && !this.small;
+        if (wantCrouch !== this.crouching) this.setCrouch(wantCrouch);
+
         var accel = this.onGround ? MG.ACCEL : MG.AIR_ACCEL;
 
-        // 水平移动
-        if (left && !right) {
+        // 水平移动（蹲着时不能走）
+        if (this.crouching) {
+            if (this.onGround) this.vx = 0;
+        } else if (left && !right) {
             this.vx -= accel * dt;
             this.dir = -1;
         } else if (right && !left) {
@@ -165,10 +200,11 @@
             if (Math.abs(this.vx) <= f) this.vx = 0;
             else this.vx -= Math.sign(this.vx) * f;
         }
-        this.vx = Math.max(-MG.MAX_SPEED, Math.min(MG.MAX_SPEED, this.vx));
+        var maxSp = run ? MG.RUN_SPEED : MG.MAX_SPEED;
+        this.vx = Math.max(-maxSp, Math.min(maxSp, this.vx));
 
-        // 跳跃：土狼时间 + 输入缓冲 + 松手截断形成小跳
-        if (jump && !this.jumpHeld) this.jumpBuffer = MG.JUMP_BUFFER;
+        // 跳跃：土狼时间 + 输入缓冲 + 松手截断形成小跳（蹲着不能跳）
+        if (jump && !this.jumpHeld && !this.crouching) this.jumpBuffer = MG.JUMP_BUFFER;
         this.jumpHeld = jump;
         this.jumpBuffer -= dt;
         this.coyote = this.onGround ? MG.COYOTE_TIME : this.coyote - dt;
@@ -249,10 +285,12 @@
     Player.prototype.die = function (fell) {
         if (!this.alive) return;
         this.alive = false;
-        this.lives--;
+        // 无限生命模式：不掉命（HUD 固定显示 999）
+        if (!this.game.infiniteLives) this.lives = Math.max(0, this.lives - 1);
         this.deadTimer = MG.DEATH_DELAY;
         this.vy = fell ? 0 : -520;
         this.vx = 0;
+        this.crouching = false;
         this.game.sfx.die();
         this.game.hud.refresh();
     };
@@ -277,6 +315,8 @@
             ? (Math.sin(this.animT * 30) > 0 ? 0.35 : 1)
             : 1;
         if (!this.alive) sp.alpha = 1;
+        // 蹲姿：整体压扁一点，视觉高度接近蹲下的碰撞盒
+        sp.scaleY = (this.crouching && this.alive) ? 0.62 : 1;
 
         g.clear();
 

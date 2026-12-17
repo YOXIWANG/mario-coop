@@ -44,6 +44,8 @@
         this.spawnP1 = { tx: 3, ty: 14 };
         this.spawnP2 = { tx: 6, ty: 14 };
         this.checkpointTx = Math.floor(w * 0.5);
+        this.warpAt = null;      // { tx, ty }：可按下进入的水管顶部
+        this.isBonus = false;    // 隐藏宝库（没有旗杆）
     }
 
     Level.prototype.get = function (tx, ty) {
@@ -125,6 +127,11 @@
 
     Level.prototype.coinRow = function (tx, ty, n) {
         for (var i = 0; i < n; i++) this.coin(tx + i, ty);
+    };
+
+    /** 标记一根“可钻进去”的水管顶部（SMB 里的进管） */
+    Level.prototype.warp = function (tx, ty) {
+        this.warpAt = { tx: tx, ty: ty };
     };
 
     // ------------------------------------------------------------------
@@ -408,6 +415,8 @@
         L.set(46, 11, 'B');
         L.enemy('koopa', 51);
         L.pipe(55, 4);
+        // 隐藏入口：站在 55 号高水管顶上按「下」钻进地下宝库
+        L.warp(55, 11);
         L.coinRow(58, 9, 4);
         L.enemy('goomba', 61);
         // 断崖上的金币
@@ -501,6 +510,8 @@
         L.stairs(73, 4, 'S');
         L.set(79, 10, '?');
         L.pipe(82, 3);
+        // 隐藏入口：82 号水管顶（12 行）按下进入宝库
+        L.warp(82, 12);
         L.enemy('goomba', 88);
         L.pit(92, 3);
         L.coin(92, 11);
@@ -592,11 +603,49 @@
         return L;
     }
 
+    /** 隐藏宝库：从特定水管按「下」进入，右侧出口水管按「下」返回 */
+    function buildBonus() {
+        var L = new Level(32, 18);
+        L.name = '隐藏宝库';
+        L.theme = 'cave';
+        L.isBonus = true;
+
+        L.base(0, 32, 'D', 3);
+        L.ceiling(0, 32, 3, 'C');
+
+        // 金币墙
+        L.coinRow(3, 12, 8);
+        L.coinRow(3, 10, 8);
+        L.coinRow(3, 8, 8);
+        L.coinRow(14, 12, 7);
+        L.coinRow(14, 10, 7);
+        L.slab(11, 13, 10, 'S');
+        L.set(15, 7, '?');
+        L.set(18, 9, '?');
+        L.set(24, 10, '?');
+
+        L.spawnP1 = { tx: 2, ty: 14 };
+        L.spawnP2 = { tx: 4, ty: 14 };
+        L.checkpointTx = 2;
+        L.flagTx = 999;
+        L.castleTx = 999;
+
+        // 出口水管：站在顶上按「下」回到主关卡
+        L.pipe(28, 2);
+        L.warp(28, 13);
+        return L;
+    }
+
     MG.LEVELS = [
         { name: '1-1 双子星原野', theme: 'grass', build: buildGrass },
         { name: '1-2 地下砖窟', theme: 'cave', build: buildCave },
         { name: '1-3 云端栈道', theme: 'sky', build: buildSky }
     ];
+
+    /** 构建隐藏宝库 */
+    MG.buildBonusRoom = function () {
+        return buildBonus();
+    };
 
     /** 构建第 index 关（默认第一关） */
     MG.buildLevel = function (index) {

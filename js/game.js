@@ -116,30 +116,48 @@
         this.p2Info.x = DW - 350; this.p2Info.y = 46;
 
         this.hint = mkText(16, '#FFFFFF', false);
-        this.hint.text = 'P1: A/D 移动 · W/空格 跳跃    P2: ←/→ 移动 · ↑ 跳跃    P 暂停 · R 重开';
+        this.hint.text = 'P1: A/D 移动 · W/空格 跳 · S 下蹲/进管 · 左Shift 加速    P2: ←/→ 移动 · ↑ 跳 · ↓ 下蹲 · 右Shift 加速    P 暂停';
         this.hint.width = DW;
         this.hint.align = 'center';
         this.hint.pos(0, DH - 38);
         this.hint.alpha = 0.55;
+
+        // 关卡计时（SMB 风格显示在标题下方）
+        this.timeLbl = mkText(22, '#FFE066', true);
+        this.timeLbl.width = 360;
+        this.timeLbl.align = 'center';
+        this.timeLbl.pos(DW / 2 - 180, 50);
+        this.timeLbl.alpha = 0.95;
 
         this.refresh();
     }
 
     Hud.prototype.refresh = function () {
         var g = this.game;
-        if (!g.p1 || !g.p2) return;
-        // 触屏（且没用过键盘）时隐藏键盘提示，底部空间让给虚拟按键
+        if (!g.p1) return;
+        // 触屏（且没用过键盘）时隐藏键盘提示，底部空间让给虚拟手柄
         var touchMode = !!(g.input && g.input.isTouchDevice);
         if (this._touchMode !== touchMode) { this.hint.visible = !touchMode; this._touchMode = touchMode; }
         if (this._nameDone !== true) {
-            this.p1Name.text = 'P1 红帽';
-            this.p2Name.text = '绿帽 P2';
+            this.p1Name.text = g.playerCount === 1 ? 'P1 红帽（单人）' : 'P1 红帽';
             this._nameDone = true;
         }
-        var a = '分数 ' + pad(g.p1.score, 6) + '   金币 x' + g.p1.coins + '   生命 x' + Math.max(0, g.p1.lives);
+        var p2on = g.playerCount === 2 && !!g.p2;
+        if (this._p2on !== p2on) {
+            this.p2Name.visible = p2on;
+            this.p2Info.visible = p2on;
+            this._p2on = p2on;
+        }
+
+        var lives = function (p) { return g.infiniteLives ? '999' : String(Math.max(0, p.lives)); };
+        var a = '分数 ' + pad(g.p1.score, 6) + '   金币 x' + g.p1.coins + '   生命 x' + lives(g.p1);
         if (a !== this._ca) { this.p1Info.text = a; this._ca = a; }
-        var b = '分数 ' + pad(g.p2.score, 6) + '   金币 x' + g.p2.coins + '   生命 x' + Math.max(0, g.p2.lives);
-        if (b !== this._cb) { this.p2Info.text = b; this._cb = b; }
+        if (p2on) {
+            var b = '分数 ' + pad(g.p2.score, 6) + '   金币 x' + g.p2.coins + '   生命 x' + lives(g.p2);
+            if (b !== this._cb) { this.p2Info.text = b; this._cb = b; }
+        }
+        var t = g.timerEnabled ? ('时间 ' + pad(Math.max(0, Math.ceil(g.levelTime)), 3)) : '时间 ∞';
+        if (t !== this._ct) { this.timeLbl.text = t; this._ct = t; }
     };
 
     function pad(n, len) {
@@ -159,6 +177,18 @@
         this.chunks = {};
         this.last = 0;
         this.sfx = new Sfx();
+
+        // 开局模式设置（标题页可改）
+        this.optMode = 2;            // 1 = 单人，2 = 双人同屏
+        this.optInfinite = false;    // 无限生命（生命显示 999）
+        this.optTimer = true;        // 每关倒计时
+        this.playerCount = 2;
+        this.infiniteLives = false;
+        this.timerEnabled = true;
+        this.levelTime = MG.TIME_LIMIT;
+        this.timeAcc = 0;
+        this.isBonus = false;
+        this.players = [];
     }
 
     Game.prototype.boot = async function () {
@@ -211,6 +241,14 @@
      * @param {object|null} carry 需要继承的进度 {p1:{score,coins,lives,small}, p2:{...}}
      */
     Game.prototype.resetGame = function (state, carry) {
+        this.setupLevel(MG.buildLevel(this.levelIndex || 0), state, carry);
+    };
+
+    /**
+     * 用给定的关卡对象铺场（主关卡 / 隐藏宝库都走这里）
+     * @param {object} level MG.Level 实例
+     */
+    Game.prototype.setupLevel = function (level, state, carry) {
         var i;
 
         // 清理旧实体
@@ -220,18 +258,28 @@
             this.entityLayer.getChildAt(this.entityLayer.numChildren - 1).removeSelf();
         }
 
-        // 重建地形
-        this.level = MG.buildLevel(this.levelIndex || 0);
+        // 地形
+        this.level = level;
+        this.isBonus = !!level.isBonus;
         this.clearChunks();
 
-        // 玩家
-        this.p1 = new MG.Player(this, 0, this.level.spawnP1.tx, this.level.spawnP1.ty);
-        this.p2 = new MG.Player(this, 1, this.level.spawnP2.tx, this.level.spawnP2.ty);
-        this.entities.push(this.p1, this.p2);
+        // 玩家（单人模式只把 P1 放进实体列表，P2 隐藏且不参与逻辑）
+        var count = this.playerCount === 1 ? 1 : 2;
+        this.p1 = new MG.Player(this, 0, level.spawnP1.tx, level.spawnP1.ty);
+        this.p2 = new MG.Player(this, 1, level.spawnP2.tx, level.spawnP2.ty);
+        this.players = count === 1 ? [this.p1] : [this.p1, this.p2];
+        this.entities.push(this.p1);
+        if (count === 2) {
+            this.entities.push(this.p2);
+        } else {
+            this.p2.alive = false;
+            this.p2.out = true;
+            this.p2.sprite.visible = false;
+        }
 
         // 继承上一关的分数、金币、生命与体型
         if (carry) {
-            var ps = [this.p1, this.p2];
+            var ps = this.players;
             var srcs = [carry.p1, carry.p2];
             for (i = 0; i < ps.length; i++) {
                 var p = ps[i], s = srcs[i];
@@ -240,49 +288,75 @@
                 p.coins = s.coins || 0;
                 p.lives = s.lives === undefined ? MG.LIVES : s.lives;
                 if (s.big) { p.setBig(true); p.sync(); }
-                p.respawnTx = this.level.spawnP1.tx + i * 3;
+                p.respawnTx = level.spawnP1.tx + i * 3;
                 p.invuln = 1.2;
             }
         }
 
         // 敌人
-        for (i = 0; i < this.level.enemies.length; i++) {
-            var e = this.level.enemies[i];
+        for (i = 0; i < level.enemies.length; i++) {
+            var e = level.enemies[i];
             if (e.type === 'goomba') this.entities.push(new MG.Goomba(this, e.tx, e.ty));
             else this.entities.push(new MG.Koopa(this, e.tx, e.ty));
         }
         // 空中金币
-        for (i = 0; i < this.level.coinSpots.length; i++) {
-            var c = this.level.coinSpots[i];
+        for (i = 0; i < level.coinSpots.length; i++) {
+            var c = level.coinSpots[i];
             this.entities.push(new MG.Coin(this, c.tx * T + 8, c.ty * T + 4));
         }
-        // 终点旗杆
-        this.flag = new MG.FlagPole(this, this.level.flagTx, 14);
-        this.entities.push(this.flag);
+        // 终点旗杆（宝库里没有旗杆）
+        this.flag = null;
+        if (!level.isBonus) {
+            this.flag = new MG.FlagPole(this, level.flagTx, 14);
+            this.entities.push(this.flag);
+        }
 
         this.camX = 0;
         this.time = 0;
-        if (this.hud && this.hud.title) this.hud.title.text = this.level.name;
+        this.levelTime = MG.TIME_LIMIT;
+        this.timeAcc = 0;
+        if (this.hud && this.hud.title) this.hud.title.text = level.name;
+        this.buildWarpHint();
         this.updateCamera(0);
         this.hud.refresh();
         this.setState(state);
+    };
+
+    /** 隐藏入口的提示标记（水管顶上闪的小箭头） */
+    Game.prototype.buildWarpHint = function () {
+        if (this.warpHint) { this.warpHint.removeSelf(); this.warpHint = null; }
+        var wp = this.level && this.level.warpAt;
+        if (!wp) return;
+        var s = new Laya.Sprite();
+        var g = s.graphics;
+        var x = wp.tx * T + T;   // 水管 2 格宽，取中点
+        var y = wp.ty * T - 6;
+        // 扁平点集：向下的三角
+        g.drawPoly(x, y, [0, 0, 24, 0, 12, 14], 'rgba(255,255,255,0.55)');
+        s.pos(0, 0);
+        this.entityLayer.addChild(s);
+        this.warpHint = s;
+    };
+
+    /** 当前进度快照（用于换关继承） */
+    Game.prototype.snapshot = function () {
+        if (!this.p1) return null;
+        var snap = {
+            p1: { score: this.p1.score, coins: this.p1.coins, lives: this.p1.lives, big: !this.p1.small }
+        };
+        if (this.p2) snap.p2 = { score: this.p2.score, coins: this.p2.coins, lives: this.p2.lives, big: !this.p2.small };
+        return snap;
     };
 
     /** 进入第 index 关；carry 为 true 时继承上一关的分数/生命 */
     Game.prototype.startLevel = function (index, carry) {
         var n = MG.LEVELS.length;
         this.levelIndex = Math.max(0, Math.min(n - 1, index || 0));
-        var prog = null;
-        if (carry && this.p1 && this.p2) {
-            prog = {
-                p1: { score: this.p1.score, coins: this.p1.coins, lives: this.p1.lives, big: !this.p1.small },
-                p2: { score: this.p2.score, coins: this.p2.coins, lives: this.p2.lives, big: !this.p2.small }
-            };
-        }
+        var prog = carry ? this.snapshot() : null;
         this.resetGame('play', prog);
     };
 
-    /** 有下一关就进下一关，否则从第一关重开 */
+    /** 有下一关就进下一关，否则从第一关重开（保留模式设置与生命） */
     Game.prototype.nextLevel = function () {
         var idx = this.levelIndex || 0;
         if (idx < MG.LEVELS.length - 1) {
@@ -290,7 +364,7 @@
             this.startLevel(idx + 1, true);
         } else {
             this.levelIndex = 0;
-            this.resetGame('play');
+            this.resetGame('play', this.snapshot());
         }
     };
 
@@ -319,6 +393,8 @@
             for (var tx = 0; tx < CHUNK; tx++) {
                 var wx = cx * CHUNK + tx;
                 var wy = cy * CHUNK + ty;
+                // 关卡右边界外 get() 会返回 '#'（当墙用），渲染时要跳过，否则画面右侧会刷一片砖
+                if (wx >= this.level.w) continue;
                 var ch = this.level.get(wx, wy);
                 if (ch !== ' ') MG.drawTile(g, ch, tx * T, ty * T, this.level.get(wx, wy + 1));
             }
@@ -354,7 +430,7 @@
     // ---------------- 相机 ----------------
     Game.prototype.updateCamera = function (dt) {
         var lv = this.level;
-        var ps = [this.p1, this.p2];
+        var ps = this.players && this.players.length ? this.players : [this.p1, this.p2];
         var minX = 1e9, maxX = -1e9;
         for (var i = 0; i < ps.length; i++) {
             var p = ps[i];
@@ -413,6 +489,7 @@
 
         if (this.state === 'play') {
             this.time += dt;
+            this.tickTimer(dt);
             this.update(dt);
         } else if (this.state === 'title') {
             this.time += dt;
@@ -440,11 +517,35 @@
         }
 
         if (this.state === 'title') {
-            if (isStart || taps.length) {
-                this.sfx.jump();
-                if ((this.levelIndex || 0) !== 0) this.resetGame('play');
-                else this.setState('play');
+            var changed = false;
+            // 键盘：A/D、←/→ 切模式；1/2 直选；L 无限生命；T 倒计时；Enter 开始
+            for (i = 0; i < pressed.length; i++) {
+                var c = pressed[i];
+                if (c === 'KeyA' || c === 'KeyD' || c === 'ArrowLeft' || c === 'ArrowRight') {
+                    this.optMode = this.optMode === 1 ? 2 : 1; changed = true;
+                } else if (c === 'Digit1') { this.optMode = 1; changed = true; }
+                else if (c === 'Digit2') { this.optMode = 2; changed = true; }
+                else if (c === 'KeyL') { this.optInfinite = !this.optInfinite; changed = true; }
+                else if (c === 'KeyT') { this.optTimer = !this.optTimer; changed = true; }
             }
+            // 触屏 / 鼠标：点哪一行切哪一项，点「开始游戏」进游戏
+            for (i = 0; i < taps.length; i++) {
+                var hit = this.menuHit(taps[i].x, taps[i].y);
+                if (hit === 'start') { this.startFromMenu(); return; }
+                if (hit === 'mode') { this.optMode = this.optMode === 1 ? 2 : 1; changed = true; }
+                else if (hit === 'life') { this.optInfinite = !this.optInfinite; changed = true; }
+                else if (hit === 'timer') { this.optTimer = !this.optTimer; changed = true; }
+            }
+            if (changed) {
+                this.applyOptions();
+                this.drawMenu();
+                this.sfx.bump();
+            }
+            // 同一帧内既改设置又按开始：以开始为准
+            if (isStart) { this.startFromMenu(); return; }
+            if (changed) return;
+            // 触屏上点空白处 = 用当前设置直接开始（“点击屏幕开始”的旧习惯）
+            if (taps.length) { this.startFromMenu(); return; }
             return;
         }
         if (this.state === 'clear') {
@@ -478,6 +579,7 @@
 
         this.resolveEnemyCollisions();
         this.resolveItemCollisions();
+        this.checkWarp(dt);
         this.checkGoal();
         this.handleDeaths();
 
@@ -496,7 +598,7 @@
 
     // ---------------- 碰撞：玩家 vs 敌人 ----------------
     Game.prototype.resolveEnemyCollisions = function () {
-        var players = [this.p1, this.p2];
+        var players = this.players || [this.p1, this.p2];
         for (var i = 0; i < this.entities.length; i++) {
             var e = this.entities[i];
             if (!e.isEnemy || e.remove) continue;
@@ -547,7 +649,7 @@
 
     // ---------------- 碰撞：玩家 vs 道具 ----------------
     Game.prototype.resolveItemCollisions = function () {
-        var players = [this.p1, this.p2];
+        var players = this.players || [this.p1, this.p2];
         for (var i = 0; i < this.entities.length; i++) {
             var it = this.entities[i];
             if (!it.isItem || it.remove) continue;
@@ -612,45 +714,147 @@
 
     // ---------------- 终点与死亡 ----------------
     Game.prototype.checkGoal = function () {
+        if (this.isBonus || !this.flag) return;
+        if (this.state !== 'play') return;
+        var ps = this.players;
+        var i, p;
         var flagX = this.level.flagTx * T + 10;
-        var ps = [this.p1, this.p2];
-        for (var i = 0; i < ps.length; i++) {
-            var p = ps[i];
+        for (i = 0; i < ps.length; i++) {
+            p = ps[i];
             if (!p.alive || p.finished) continue;
             if (p.x + p.w > flagX) {
                 p.finished = true;
                 p.flagStopX = this.level.castleTx * T + 20;
-                p.addScore(MG.SCORE_CLEAR);
-                this.spawnFloatText(p.x, p.y - 30, '通关 +' + MG.SCORE_CLEAR, '#7CFF7C');
+                // SMB 规则：通关时把剩余时间折算成分数
+                var bonus = this.timerEnabled ? Math.ceil(Math.max(0, this.levelTime)) * MG.TIME_BONUS : 0;
+                p.addScore(MG.SCORE_CLEAR + bonus);
+                this.spawnFloatText(p.x, p.y - 30, '通关 +' + (MG.SCORE_CLEAR + bonus), '#7CFF7C');
                 this.sfx.clear();
             }
         }
-        // 双方都结束（通关或没命了）即结算
-        var done = true;
-        for (var j = 0; j < ps.length; j++) {
-            var q = ps[j];
-            if (!q.finished && q.lives > 0) done = false;
+
+        // 判定：必须“至少一名玩家到达终点”才算过关；
+        // 全员没命属于 gameover，由 handleDeaths 处理，两者互斥，不会同时弹窗
+        var anyFinished = false, allSettled = true;
+        for (i = 0; i < ps.length; i++) {
+            p = ps[i];
+            if (p.finished) anyFinished = true;
+            if (!p.finished && !(p.lives <= 0 || p.out)) allSettled = false;
         }
-        if (done && this.state === 'play') {
-            this.setState('clear');
-        }
+        if (anyFinished && allSettled) this.setState('clear');
     };
 
     Game.prototype.handleDeaths = function () {
-        var ps = [this.p1, this.p2];
-        for (var i = 0; i < ps.length; i++) {
-            var p = ps[i];
-            if (p.alive || p.deadTimer > 0) continue;
-            if (p.lives > 0) {
+        if (this.state !== 'play') return;
+        var ps = this.players;
+        var i, p;
+        var anyFinished = false, allOut = true;
+
+        for (i = 0; i < ps.length; i++) {
+            p = ps[i];
+            if (p.finished) anyFinished = true;
+            if (p.alive || p.deadTimer > 0) { allOut = false; continue; }
+            if (p.lives > 0 || this.infiniteLives) {
                 p.respawn();
+                allOut = false;
             } else if (!p.out) {
                 p.out = true;
                 p.sprite.visible = false;
             }
         }
-        if (this.p1.lives <= 0 && this.p2.lives <= 0 && this.state === 'play') {
-            this.setState('gameover');
+
+        for (i = 0; i < ps.length; i++) {
+            p = ps[i];
+            if (p.finished) anyFinished = true;
+            if (!p.out) allOut = false;
         }
+
+        // 所有人生命耗尽且没人到达终点 → 真正的 Game Over（并且只有这一种结算）
+        if (allOut && !anyFinished) this.setState('gameover');
+    };
+
+    // ---------------- 关卡计时 ----------------
+    Game.prototype.tickTimer = function (dt) {
+        if (!this.timerEnabled || this.isBonus) return;
+        this.timeAcc += dt;
+        while (this.timeAcc >= MG.TIME_TICK) {
+            this.timeAcc -= MG.TIME_TICK;
+            this.levelTime -= 1;
+            if (this.levelTime <= 0) {
+                this.levelTime = 0;
+                this.timeUp();
+                return;
+            }
+        }
+    };
+
+    /** 时间耗尽：所有还活着的玩家阵亡（SMB 原版规则），倒计时重置 */
+    Game.prototype.timeUp = function () {
+        var ps = this.players;
+        for (var i = 0; i < ps.length; i++) {
+            var p = ps[i];
+            if (!p.alive || p.finished) continue;
+            this.spawnFloatText(p.x, p.y - 30, '时间到', '#FF7B7B');
+            p.die(true);
+        }
+        this.levelTime = MG.TIME_LIMIT;
+        this.timeAcc = 0;
+        this.hud.refresh();
+    };
+
+    // ---------------- 隐藏入口：站到管口按「下」进宝库 ----------------
+    Game.prototype.checkWarp = function (dt) {
+        if (this.warpCooldown > 0) { this.warpCooldown -= dt; return; }
+        var wp = this.level.warpAt;
+        if (!wp) return;
+        var ps = this.players;
+        for (var i = 0; i < ps.length; i++) {
+            var p = ps[i];
+            if (!p.alive || p.finished || !p.onGround) continue;
+            if (!this.input.isDown(i, 'down')) continue;
+            var feet = p.y + p.h;
+            if (Math.abs(feet - wp.ty * T) > 8) continue;         // 必须站在管口上表面
+            var cx = (p.x + p.w / 2) / T;
+            if (cx < wp.tx - 0.3 || cx > wp.tx + 2.3) continue;   // 必须落在管口 2 格范围内
+            if (this.isBonus) this.exitBonus();
+            else this.enterBonus();
+            return;
+        }
+    };
+
+    Game.prototype.enterBonus = function () {
+        this.sfx.powerUp();
+        this.bonusReturn = {
+            levelIndex: this.levelIndex || 0,
+            levelTime: this.levelTime,
+            timeAcc: this.timeAcc,
+            camX: this.camX,
+            carry: this.snapshot(),
+            p1: { x: this.p1.x, y: this.p1.y },
+            p2: { x: this.p2.x, y: this.p2.y }
+        };
+        this.setupLevel(MG.buildBonusRoom(), 'play', this.snapshot());
+        this.warpCooldown = 0.8;
+        this.spawnFloatText(DW / 2 + this.camX - 60, 220, '发现隐藏宝库！', '#FFD24A');
+    };
+
+    Game.prototype.exitBonus = function () {
+        var r = this.bonusReturn;
+        this.sfx.powerUp();
+        this.setupLevel(MG.buildLevel(r.levelIndex), 'play', this.snapshot());
+        this.levelTime = r.levelTime;
+        this.timeAcc = r.timeAcc;
+        this.camX = r.camX;
+        var place = function (p, s) {
+            if (!p || !s) return;
+            p.x = s.x; p.y = s.y;
+            p.vx = 0; p.vy = 0; p.onGround = false;
+            p.sync();
+        };
+        place(this.p1, r.p1);
+        if (this.playerCount === 2) place(this.p2, r.p2);
+        this.warpCooldown = 0.9;
+        this.updateCamera(0);
     };
 
     // ---------------- 特效 ----------------
@@ -753,7 +957,7 @@
         g.drawRect(x, baseY - 12, 120, 12, '#3AA34A');
     }
 
-    // ---------------- 触屏按键 ----------------
+    // ---------------- 触屏手柄（红白机 NES 风格：十字键 + A / B） ----------------
     Game.prototype.buildTouchUi = function () {
         this.touchSprite = new Laya.Sprite();
         this.uiLayer.addChild(this.touchSprite);
@@ -765,38 +969,108 @@
         g.drawRect(2, -10, 6, 20, '#FFFFFF');
         this.pauseSprite.pos(this.input.pauseButton.x, this.input.pauseButton.y);
         this.pauseSprite.visible = this.input.isTouchDevice;
+        this.padLabels = [];
+        this._padMode = -1;
+    };
+
+    /** 圆角矩形底板（半透明填充只画一层矩形，避免叠色发黑） */
+    function panel(g, x, y, w, h, fill, line) {
+        g.drawRect(x, y, w, h, fill);
+        g.drawRect(x, y, w, 2, line);
+        g.drawRect(x, y + h - 2, w, 2, line);
+        g.drawRect(x, y, 2, h, line);
+        g.drawRect(x + w - 2, y, 2, h, line);
+    }
+
+    Game.prototype.syncPadLabels = function () {
+        if (this._padMode === this.input.mode && this.padLabels.length) return;
+        var i;
+        for (i = 0; i < this.padLabels.length; i++) this.padLabels[i].removeSelf();
+        this.padLabels = [];
+        var pads = this.input.pads;
+        for (i = 0; i < pads.length; i++) {
+            var pad = pads[i];
+            var la = this.mkPadLabel('A', pad.ax, pad.ay, 26);
+            var lb = this.mkPadLabel('B', pad.bx, pad.by, 22);
+            this.padLabels.push(la, lb);
+        }
+        this._padMode = this.input.mode;
+    };
+
+    Game.prototype.mkPadLabel = function (txt, x, y, size) {
+        var t = new Laya.Text();
+        t.text = txt;
+        t.fontSize = size;
+        t.color = '#FFFFFF';
+        t.bold = true;
+        t.font = 'Arial, sans-serif';
+        t.width = 40;
+        t.align = 'center';
+        t.x = x - 20;
+        t.y = y - size * 0.6;
+        this.uiLayer.addChild(t);
+        return t;
     };
 
     Game.prototype.drawTouchUi = function () {
         var show = this.input.isTouchDevice && (this.state === 'play' || this.state === 'title');
         this.touchSprite.visible = show;
         this.pauseSprite.visible = this.input.isTouchDevice && this.state === 'play';
+        var labelsOn = show;
+        this.syncPadLabels();
+        for (var n = 0; n < this.padLabels.length; n++) this.padLabels[n].visible = labelsOn;
         if (!show) return;
 
         var g = this.touchSprite.graphics;
         g.clear();
-        var btns = this.input.buttons;
-        for (var i = 0; i < btns.length; i++) {
-            var b = btns[i];
-            var pressed = this.input.touch[b.p][b.a];
-            var fill = pressed ? 'rgba(255,255,255,0.42)' : 'rgba(0,0,0,0.22)';
-            g.drawCircle(b.x, b.y, b.r, fill, 'rgba(255,255,255,0.55)', 3);
-            drawBtnIcon(g, b);
-        }
+        var P = MG.PAD;
+        var pads = this.input.pads;
+        for (var i = 0; i < pads.length; i++) this.drawPad(g, pads[i], P);
     };
 
-    function drawBtnIcon(g, b) {
-        var col = 'rgba(255,255,255,0.92)';
-        var x = b.x, y = b.y;
-        // 注意：Laya 的 drawPoly 点集必须是扁平数组 [x1,y1,x2,y2,...]
-        if (b.icon === 'left') {
-            g.drawPoly(x, y, [-14, 0, 10, -16, 10, 16], col);
-        } else if (b.icon === 'right') {
-            g.drawPoly(x, y, [14, 0, -10, -16, -10, 16], col);
-        } else {
-            g.drawPoly(x, y + 2, [0, -16, 16, 10, -16, 10], col);
+    Game.prototype.drawPad = function (g, pad, P) {
+        var arm = pad.arm, cx = pad.cx, cy = pad.cy;
+        var half = arm / 2;
+
+        // ---- 底板（左右镜像布局都要正确处理边界） ----
+        var bx0 = Math.min(cx - arm * 1.95, Math.min(pad.ax, pad.bx) - Math.max(pad.ar, pad.br) - 18);
+        var bx1 = Math.max(cx + arm * 1.95, Math.max(pad.ax, pad.bx) + Math.max(pad.ar, pad.br) + 18);
+        var x0 = bx0, x1 = bx1;
+        var y0 = Math.min(cy - arm * 1.75, Math.min(pad.ay - pad.ar, pad.by - pad.br)) - 14;
+        var y1 = Math.max(cy + arm * 1.75, Math.max(pad.ay + pad.ar, pad.by + pad.br)) + 14;
+        panel(g, x0, y0, x1 - x0, y1 - y0, P.body, P.bodyLine);
+
+        // ---- 十字方向键 ----
+        var touch = this.input.touch[pad.p];
+        var arms = [
+            { a: 'left', x: cx - half - arm, y: cy - half, w: arm, h: arm, dir: 'left' },
+            { a: 'right', x: cx + half, y: cy - half, w: arm, h: arm, dir: 'right' },
+            { a: 'up', x: cx - half, y: cy - half - arm, w: arm, h: arm, dir: 'up' },
+            { a: 'down', x: cx - half, y: cy + half, w: arm, h: arm, dir: 'down' }
+        ];
+        // 底板十字（凹槽）
+        g.drawRect(cx - half - arm, cy - half, arm * 3, arm, P.cross);
+        g.drawRect(cx - half, cy - half - arm, arm, arm * 3, P.cross);
+        g.drawRect(cx - half, cy - half, arm, arm, P.cross);
+
+        for (var i = 0; i < arms.length; i++) {
+            var b = arms[i];
+            if (touch[b.a]) g.drawRect(b.x, b.y, b.w, b.h, 'rgba(255,255,255,0.35)');
+            // 方向三角（扁平点集）
+            var cxm = b.x + b.w / 2, cym = b.y + b.h / 2, s = 9;
+            if (b.dir === 'left') g.drawPoly(cxm, cym, [-s, 0, s * 0.8, -s * 0.85, s * 0.8, s * 0.85], P.arrow);
+            else if (b.dir === 'right') g.drawPoly(cxm, cym, [s, 0, -s * 0.8, -s * 0.85, -s * 0.8, s * 0.85], P.arrow);
+            else if (b.dir === 'up') g.drawPoly(cxm, cym, [0, -s, s * 0.85, s * 0.75, -s * 0.85, s * 0.75], P.arrow);
+            else g.drawPoly(cxm, cym, [0, s, s * 0.85, -s * 0.75, -s * 0.85, -s * 0.75], P.arrow);
         }
-    }
+
+        // ---- A / B 圆键（斜放，A 在右、B 在左，和真手柄一致） ----
+        g.drawCircle(pad.bx, pad.by, pad.br, touch.run ? '#F09A4A' : P.btnB, P.btnLine, 2);
+        g.drawCircle(pad.ax, pad.ay, pad.ar, touch.jump ? '#FF5B4E' : P.btnA, P.btnLine, 2);
+        // 按下时内侧压一层亮色，给出触感反馈
+        if (touch.jump) g.drawCircle(pad.ax, pad.ay, pad.ar - 6, 'rgba(255,255,255,0.22)');
+        if (touch.run) g.drawCircle(pad.bx, pad.by, pad.br - 5, 'rgba(255,255,255,0.22)');
+    };
 
     // ---------------- 覆盖层（标题 / 暂停 / 结算） ----------------
     Game.prototype.buildOverlay = function () {
@@ -824,12 +1098,102 @@
             return t;
         }
 
-        this.ovTitle = mkText(64, '#FFD24A', true, 130);
-        this.ovSub = mkText(22, '#9FD3FF', false, 214);
+        this.ovTitle = mkText(64, '#FFD24A', true, 96);
+        this.ovSub = mkText(22, '#9FD3FF', false, 178);
         this.ovBody = mkText(24, '#FFFFFF', false, 300);
         this.ovBody.leading = 16;
-        this.ovFoot = mkText(24, '#7CFF7C', true, 600);
+        this.ovFoot = mkText(22, '#7CFF7C', true, 600);
+
+        // 标题页的模式设置菜单：4 行（模式 / 无限生命 / 倒计时 / 开始）
+        this.menuBox = new Laya.Sprite();
+        this.overlay.addChild(this.menuBox);
+        this.menuBg = new Laya.Sprite();
+        this.menuBox.addChild(this.menuBg);
+        this.menuSprites = [];
+        for (var i = 0; i < 4; i++) {
+            var t = new Laya.Text();
+            t.fontSize = 26;
+            t.color = '#FFFFFF';
+            t.bold = true;
+            t.font = 'Arial, "PingFang SC", "Microsoft YaHei", sans-serif';
+            t.width = 560;
+            t.align = 'center';
+            t.x = DW / 2 - 280;
+            t.y = MENU.rows[i].y + 12;
+            this.menuBox.addChild(t);
+            this.menuSprites.push(t);
+        }
+
         this.overlay.visible = false;
+    };
+
+    // 标题页菜单布局（点击与绘制共用同一套坐标）
+    var MENU = {
+        x: DW / 2 - 300,
+        w: 600,
+        startBtn: { x: DW / 2 - 150, w: 300 },
+        rows: [
+            { key: 'mode', y: 236, h: 60 },
+            { key: 'life', y: 306, h: 60 },
+            { key: 'timer', y: 376, h: 60 },
+            { key: 'start', y: 452, h: 70 }
+        ]
+    };
+
+    Game.prototype.drawMenu = function () {
+        var g = this.menuBg.graphics;
+        g.clear();
+        var i, r;
+
+        // 前 3 行：可切换的设置项
+        for (i = 0; i < 3; i++) {
+            r = MENU.rows[i];
+            g.drawRect(MENU.x, r.y, MENU.w, r.h, 'rgba(255,255,255,0.07)', 'rgba(255,255,255,0.22)', 2);
+        }
+        // 开始按钮
+        var st = MENU.rows[3];
+        g.drawRect(MENU.startBtn.x, st.y, MENU.startBtn.w, st.h,
+            'rgba(124,255,124,0.20)', 'rgba(124,255,124,0.95)', 3);
+
+        this.menuSprites[0].text = '模式          ' + (this.optMode === 1 ? '‹ 单人 ›' : '‹ 双人同屏 ›');
+        this.menuSprites[0].color = '#FFD24A';
+
+        this.menuSprites[1].text = '无限生命      ' + (this.optInfinite ? '✔ 开启（显示 999）' : '✘ 关闭');
+        this.menuSprites[1].color = this.optInfinite ? '#7CFF7C' : '#C9D4E6';
+
+        this.menuSprites[2].text = '每关倒计时    ' + (this.optTimer ? '✔ 开启（400）' : '✘ 关闭');
+        this.menuSprites[2].color = this.optTimer ? '#7CFF7C' : '#C9D4E6';
+
+        this.menuSprites[3].text = '开 始 游 戏';
+        this.menuSprites[3].color = '#C8FFC8';
+    };
+
+    /** 把标题页的选择应用到本局 */
+    Game.prototype.applyOptions = function () {
+        this.playerCount = this.optMode === 1 ? 1 : 2;
+        this.infiniteLives = !!this.optInfinite;
+        this.timerEnabled = !!this.optTimer;
+        if (this.input) this.input.setLayout(this.playerCount);
+        this.hud._nameDone = false;
+        this.hud._p2on = null;
+    };
+
+    Game.prototype.startFromMenu = function () {
+        this.applyOptions();
+        this.sfx.jump();
+        this.levelIndex = 0;
+        this.resetGame('play');
+    };
+
+    /** 标题页点击落在哪一行（返回 'mode'/'life'/'timer'/'start'/null） */
+    Game.prototype.menuHit = function (x, y) {
+        for (var i = 0; i < MENU.rows.length; i++) {
+            var r = MENU.rows[i];
+            var x0 = r.key === 'start' ? MENU.startBtn.x : MENU.x;
+            var x1 = r.key === 'start' ? MENU.startBtn.x + MENU.startBtn.w : MENU.x + MENU.w;
+            if (x >= x0 && x <= x1 && y >= r.y && y <= r.y + r.h) return r.key;
+        }
+        return null;
     };
 
     Game.prototype.showOverlay = function (state) {
@@ -838,35 +1202,52 @@
         o.visible = true;
 
         if (state === 'title') {
-            this.ovTitle.text = '超级玛丽 · 双人同屏';
+            this.menuBox.visible = true;
+            this.ovTitle.text = '超级玛丽 · 同屏冒险';
+            this.ovTitle.fontSize = 58;
             this.ovSub.text = 'SUPER MARIO BROS · LOCAL CO-OP';
-            this.ovBody.text =
-                '玩家 1【红帽】  A / D 移动      W 或 空格 跳跃\n' +
-                '玩家 2【绿帽】  ← / → 移动      ↑ 跳跃\n' +
-                '手机端：左右下角各有一套虚拟按键，可双人同屏操作\n' +
-                '踩敌人得分，顶问号砖出金币与蘑菇，吃蘑菇变大可顶碎砖块\n' +
-                '两人都抵达终点旗杆即通关';
-            this.ovFoot.text = this.input.isTouchDevice ? '点击屏幕开始' : '按 Enter 或点击屏幕开始';
+            this.ovBody.visible = false;
+            this.ovFoot.y = 566;
+            this.ovFoot.text = this.input.isTouchDevice
+                ? '点击设置项切换 · 点击「开始游戏」进入'
+                : 'A/D 或 ←/→ 切模式 · L 无限生命 · T 倒计时 · Enter 开始';
+            this.drawMenu();
         } else if (state === 'pause') {
+            this.menuBox.visible = false;
+            this.ovBody.visible = true;
+            this.ovFoot.y = 600;
             this.ovTitle.text = '暂停';
+            this.ovTitle.fontSize = 64;
             this.ovSub.text = 'PAUSED';
             this.ovBody.text = '按 P 或点击屏幕继续\n按 R 重新开始本关';
             this.ovFoot.text = '';
         } else if (state === 'clear') {
+            this.menuBox.visible = false;
+            this.ovBody.visible = true;
+            this.ovFoot.y = 600;
+            this.ovTitle.fontSize = 64;
             var more = (this.levelIndex || 0) < MG.LEVELS.length - 1;
-            var allDone = this.p1.finished && this.p2.finished;
+            var single = this.playerCount === 1;
+            var allDone = single ? this.p1.finished : (this.p1.finished && this.p2.finished);
             this.ovTitle.text = more ? '关卡通关！' : (allDone ? '全部通关！' : '关卡结束');
             this.ovSub.text = this.level.name + '    （第 ' + ((this.levelIndex || 0) + 1) + ' / ' + MG.LEVELS.length + ' 关）';
-            this.ovBody.text = 'P1 红帽   分数 ' + pad(this.p1.score, 6) + '   金币 x' + this.p1.coins +
-                '\nP2 绿帽   分数 ' + pad(this.p2.score, 6) + '   金币 x' + this.p2.coins;
+            var lines = 'P1 红帽   分数 ' + pad(this.p1.score, 6) + '   金币 x' + this.p1.coins;
+            if (!single) lines += '\nP2 绿帽   分数 ' + pad(this.p2.score, 6) + '   金币 x' + this.p2.coins;
+            if (this.timerEnabled) lines += '\n剩余时间 ' + Math.max(0, Math.ceil(this.levelTime)) + ' × ' + MG.TIME_BONUS + ' 已计入分数';
+            this.ovBody.text = lines;
             this.ovFoot.text = more
                 ? (this.input.isTouchDevice ? '点击屏幕进入下一关' : '按 Enter 或点击屏幕进入下一关')
                 : '按 R 或点击屏幕重新开始';
         } else if (state === 'gameover') {
+            this.menuBox.visible = false;
+            this.ovBody.visible = true;
+            this.ovFoot.y = 600;
+            this.ovTitle.fontSize = 64;
             this.ovTitle.text = '游戏结束';
             this.ovSub.text = 'GAME OVER';
-            this.ovBody.text = 'P1 红帽   分数 ' + pad(this.p1.score, 6) +
-                '\nP2 绿帽   分数 ' + pad(this.p2.score, 6);
+            var goLines = 'P1 红帽   分数 ' + pad(this.p1.score, 6);
+            if (this.playerCount === 2) goLines += '\nP2 绿帽   分数 ' + pad(this.p2.score, 6);
+            this.ovBody.text = goLines;
             this.ovFoot.text = '按 R 或点击屏幕重新挑战';
         }
     };
