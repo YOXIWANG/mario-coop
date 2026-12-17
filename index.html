@@ -77,6 +77,7 @@
 // 改成按实际视口宽高在 resize / orientationchange 时判断，并允许手动跳过。
 (function () {
     var box = document.getElementById('rotate');
+    var btn = document.getElementById('rotateSkip');
     var skip = false;
     function isTouch() {
         return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
@@ -86,11 +87,17 @@
         var portrait = window.innerHeight > window.innerWidth * 1.05;
         box.style.display = portrait ? 'flex' : 'none';
     }
-    document.getElementById('rotateSkip').addEventListener('click', function (e) {
-        e.stopPropagation();
+    // 注意：input.js 在 window 的 touchstart 上会 preventDefault，
+    // 触摸端的合成 click 可能因此收不到，所以这里同时监听 pointerdown / touchstart。
+    function dismiss(e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
         skip = true;
         check();
-    });
+    }
+    btn.addEventListener('pointerdown', dismiss, { passive: false });
+    btn.addEventListener('touchstart', dismiss, { passive: false });
+    btn.addEventListener('mousedown', dismiss);
+    btn.addEventListener('click', dismiss);
     window.addEventListener('resize', check);
     window.addEventListener('orientationchange', function () { setTimeout(check, 200); });
     document.addEventListener('DOMContentLoaded', check);
