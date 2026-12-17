@@ -111,35 +111,35 @@
     }
 
     /**
-     * 生成手柄布局
-     * NES 手柄 = 左侧十字键 + 右侧 A/B 圆键
-     * 单人：一套居中；双人：左右各一套（P1 左下，P2 右下）
+     * 生成手柄布局（手机主流手游布局思路：左手拇指区 = 方向，右手拇指区 = 动作键）
+     * 单人：十字键贴左下角，A/B 贴右下角，两组彻底分列左右
+     * 双人：P1 占左半边（十字键 + A/B），P2 占右半边（同样十字键在左、A/B 在右，不做镜像）
+     * 所有按钮都做得比原来大一圈，命中判定再放 25% 容差
      */
     Input.prototype.setLayout = function (mode) {
         this.mode = mode === 1 ? 1 : 2;
-        var ARM = 44;          // 十字键单臂宽度
         var buttons = [];
         var pads = [];
 
-        function addPad(p, cx, cy, ax, ay, ar, bx, by, br) {
-            var half = ARM / 2;
+        function addPad(p, cx, cy, arm, ax, ay, ar, bx, by, br) {
+            var half = arm / 2;
             // 十字键四臂（中心块不绑定动作，允许手指按在中心）
-            buttons.push({ p: p, a: 'left', shape: 'rect', x: cx - half - ARM, y: cy - half, w: ARM, h: ARM });
-            buttons.push({ p: p, a: 'right', shape: 'rect', x: cx + half, y: cy - half, w: ARM, h: ARM });
-            buttons.push({ p: p, a: 'up', shape: 'rect', x: cx - half, y: cy - half - ARM, w: ARM, h: ARM });
-            buttons.push({ p: p, a: 'down', shape: 'rect', x: cx - half, y: cy + half, w: ARM, h: ARM });
+            buttons.push({ p: p, a: 'left', shape: 'rect', x: cx - half - arm, y: cy - half, w: arm, h: arm });
+            buttons.push({ p: p, a: 'right', shape: 'rect', x: cx + half, y: cy - half, w: arm, h: arm });
+            buttons.push({ p: p, a: 'up', shape: 'rect', x: cx - half, y: cy - half - arm, w: arm, h: arm });
+            buttons.push({ p: p, a: 'down', shape: 'rect', x: cx - half, y: cy + half, w: arm, h: arm });
             buttons.push({ p: p, a: 'jump', shape: 'circle', x: ax, y: ay, r: ar });
             buttons.push({ p: p, a: 'run', shape: 'circle', x: bx, y: by, r: br });
-            pads.push({ p: p, cx: cx, cy: cy, arm: ARM, ax: ax, ay: ay, ar: ar, bx: bx, by: by, br: br });
+            pads.push({ p: p, cx: cx, cy: cy, arm: arm, ax: ax, ay: ay, ar: ar, bx: bx, by: by, br: br });
         }
 
         if (this.mode === 1) {
-            // 单人：手柄居中偏下；B 在左、A 在右（和真手柄一致）
-            addPad(0, 330, 612, 668, 636, 38, 588, 566, 32);
+            // 单人：左手十字键（左下角） / 右手 A·B（右下角），按钮放大
+            addPad(0, 152, 574, 74, 1150, 632, 62, 992, 548, 52);
         } else {
-            // 双人：P1 左下 / P2 右下镜像，A 靠内侧、B 靠外侧
-            addPad(0, 140, 618, 366, 650, 32, 300, 584, 26);
-            addPad(1, 1140, 618, 914, 650, 32, 980, 584, 26);
+            // 双人：每人一套「十字键在左、A·B 在右」，两套分居左右半边，中间留出游玩区
+            addPad(0, 112, 596, 52, 322, 648, 44, 404, 578, 36);
+            addPad(1, 1046, 596, 52, 1230, 648, 42, 1146, 578, 36);
         }
         this.buttons = buttons;
         this.pads = pads;

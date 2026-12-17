@@ -990,8 +990,8 @@
         var pads = this.input.pads;
         for (i = 0; i < pads.length; i++) {
             var pad = pads[i];
-            var la = this.mkPadLabel('A', pad.ax, pad.ay, 26);
-            var lb = this.mkPadLabel('B', pad.bx, pad.by, 22);
+            var la = this.mkPadLabel('A', pad.ax, pad.ay, Math.round(pad.ar * 0.92));
+            var lb = this.mkPadLabel('B', pad.bx, pad.by, Math.round(pad.br * 0.95));
             this.padLabels.push(la, lb);
         }
         this._padMode = this.input.mode;
@@ -1004,10 +1004,10 @@
         t.color = '#FFFFFF';
         t.bold = true;
         t.font = 'Arial, sans-serif';
-        t.width = 40;
+        t.width = size * 1.8;
         t.align = 'center';
-        t.x = x - 20;
-        t.y = y - size * 0.6;
+        t.x = x - size * 0.9;
+        t.y = y - size * 0.58;
         this.uiLayer.addChild(t);
         return t;
     };
@@ -1032,13 +1032,16 @@
         var arm = pad.arm, cx = pad.cx, cy = pad.cy;
         var half = arm / 2;
 
-        // ---- 底板（左右镜像布局都要正确处理边界） ----
-        var bx0 = Math.min(cx - arm * 1.95, Math.min(pad.ax, pad.bx) - Math.max(pad.ar, pad.br) - 18);
-        var bx1 = Math.max(cx + arm * 1.95, Math.max(pad.ax, pad.bx) + Math.max(pad.ar, pad.br) + 18);
-        var x0 = bx0, x1 = bx1;
-        var y0 = Math.min(cy - arm * 1.75, Math.min(pad.ay - pad.ar, pad.by - pad.br)) - 14;
-        var y1 = Math.max(cy + arm * 1.75, Math.max(pad.ay + pad.ar, pad.by + pad.br)) + 14;
-        panel(g, x0, y0, x1 - x0, y1 - y0, P.body, P.bodyLine);
+        // ---- 十字键底板（独立一块，和右侧 A/B 分开，左右手各占一半屏幕）----
+        var dx0 = cx - arm * 1.55, dy0 = cy - arm * 1.55;
+        panel(g, dx0, dy0, arm * 3.1, arm * 3.1, P.body, P.bodyLine);
+
+        // ---- A/B 底板 ----
+        var bx0 = Math.min(pad.ax - pad.ar, pad.bx - pad.br) - 20;
+        var bx1 = Math.max(pad.ax + pad.ar, pad.bx + pad.br) + 20;
+        var by0 = Math.min(pad.ay - pad.ar, pad.by - pad.br) - 20;
+        var by1 = Math.max(pad.ay + pad.ar, pad.by + pad.br) + 20;
+        panel(g, bx0, by0, bx1 - bx0, by1 - by0, P.body, P.bodyLine);
 
         // ---- 十字方向键 ----
         var touch = this.input.touch[pad.p];
@@ -1056,20 +1059,19 @@
         for (var i = 0; i < arms.length; i++) {
             var b = arms[i];
             if (touch[b.a]) g.drawRect(b.x, b.y, b.w, b.h, 'rgba(255,255,255,0.35)');
-            // 方向三角（扁平点集）
-            var cxm = b.x + b.w / 2, cym = b.y + b.h / 2, s = 9;
+            // 方向三角（扁平点集），尺寸跟着键位大小走
+            var cxm = b.x + b.w / 2, cym = b.y + b.h / 2, s = arm * 0.26;
             if (b.dir === 'left') g.drawPoly(cxm, cym, [-s, 0, s * 0.8, -s * 0.85, s * 0.8, s * 0.85], P.arrow);
             else if (b.dir === 'right') g.drawPoly(cxm, cym, [s, 0, -s * 0.8, -s * 0.85, -s * 0.8, s * 0.85], P.arrow);
             else if (b.dir === 'up') g.drawPoly(cxm, cym, [0, -s, s * 0.85, s * 0.75, -s * 0.85, s * 0.75], P.arrow);
             else g.drawPoly(cxm, cym, [0, s, s * 0.85, -s * 0.75, -s * 0.85, -s * 0.75], P.arrow);
         }
 
-        // ---- A / B 圆键（斜放，A 在右、B 在左，和真手柄一致） ----
-        g.drawCircle(pad.bx, pad.by, pad.br, touch.run ? '#F09A4A' : P.btnB, P.btnLine, 2);
-        g.drawCircle(pad.ax, pad.ay, pad.ar, touch.jump ? '#FF5B4E' : P.btnA, P.btnLine, 2);
-        // 按下时内侧压一层亮色，给出触感反馈
-        if (touch.jump) g.drawCircle(pad.ax, pad.ay, pad.ar - 6, 'rgba(255,255,255,0.22)');
-        if (touch.run) g.drawCircle(pad.bx, pad.by, pad.br - 5, 'rgba(255,255,255,0.22)');
+        // ---- A / B 圆键：B 在左、A 在右（不做左右翻转） ----
+        g.drawCircle(pad.bx, pad.by, pad.br, touch.run ? '#F09A4A' : P.btnB, P.btnLine, 3);
+        g.drawCircle(pad.ax, pad.ay, pad.ar, touch.jump ? '#FF5B4E' : P.btnA, P.btnLine, 3);
+        if (touch.jump) g.drawCircle(pad.ax, pad.ay, pad.ar - 8, 'rgba(255,255,255,0.22)');
+        if (touch.run) g.drawCircle(pad.bx, pad.by, pad.br - 7, 'rgba(255,255,255,0.22)');
     };
 
     // ---------------- 覆盖层（标题 / 暂停 / 结算） ----------------
