@@ -53,19 +53,50 @@
         border-radius: 8px;
         animation: tilt 1.6s ease-in-out infinite;
     }
+    #rotate button {
+        margin-top: 6px;
+        padding: 8px 20px;
+        border: 2px solid #6ea8ff;
+        border-radius: 22px;
+        background: transparent;
+        color: #cfe0ff;
+        font: 15px/1.4 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
     @keyframes tilt {
         0%, 40% { transform: rotate(0deg); }
         70%, 100% { transform: rotate(-90deg); }
-    }
-    /* 竖屏的手机才提示旋转，桌面窗口不动 */
-    @media (orientation: portrait) and (pointer: coarse) {
-        #rotate { display: flex; }
     }
 </style>
 </head>
 <body>
 <div id="boot">正在加载 Laya 引擎…</div>
-<div id="rotate"><div class="ico"></div><div>请横屏游玩<br>双人同屏需要横向空间</div></div>
+<div id="rotate"><div class="ico"></div><div>请横屏游玩<br>双人同屏需要横向空间</div><button id="rotateSkip">仍然继续</button></div>
+
+<script>
+// 竖屏提示：不依赖 CSS 媒体查询（部分 App 内置浏览器不刷新 orientation），
+// 改成按实际视口宽高在 resize / orientationchange 时判断，并允许手动跳过。
+(function () {
+    var box = document.getElementById('rotate');
+    var skip = false;
+    function isTouch() {
+        return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+    }
+    function check() {
+        if (skip || !isTouch()) { box.style.display = 'none'; return; }
+        var portrait = window.innerHeight > window.innerWidth * 1.05;
+        box.style.display = portrait ? 'flex' : 'none';
+    }
+    document.getElementById('rotateSkip').addEventListener('click', function (e) {
+        e.stopPropagation();
+        skip = true;
+        check();
+    });
+    window.addEventListener('resize', check);
+    window.addEventListener('orientationchange', function () { setTimeout(check, 200); });
+    document.addEventListener('DOMContentLoaded', check);
+    check();
+})();
+</script>
 
 <!-- LayaAir 3.4.3 引擎：2D 运行所需的核心库 + WebGL2D 后端 -->
 <script src="libs/laya.core.js"></script>
