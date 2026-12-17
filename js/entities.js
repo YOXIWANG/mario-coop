@@ -287,8 +287,8 @@
         this.coyote = this.onGround ? MG.COYOTE_TIME : this.coyote - dt;
 
         if (this.jumpBuffer > 0 && this.coyote > 0) {
-            // 跑跳：水平速度越快，起跳初速越高（原版「助跑 + 跳」能跳得更高更远）
-            var runRatio = Math.min(Math.abs(this.vx) / MG.RUN_SPEED, 1);
+            // 跑跳：只有处于「跑动状态」起跳才有加成，普通行走（按住方向键）没有加成
+            var runRatio = this.dash ? Math.min(Math.abs(this.vx) / MG.RUN_SPEED, 1) : 0;
             this.vy = MG.JUMP_SPEED - MG.JUMP_RUN_BONUS * runRatio;
             this.jumpBuffer = 0;
             this.coyote = 0;
